@@ -5,13 +5,13 @@ const RV = { 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, J: 11, Q: 1
 const NAMES = ['하이카드', '원 페어', '투 페어', '트리플', '스트레이트', '플러시', '풀하우스', '포카드', '스트레이트 플러시'];
 const START = 1000, HANDS_PER_LEVEL = 8, BLINDS = [10, 15, 25, 40, 60, 100, 150, 250, 400];
 
-function score5(cs) {
+function score5(cs, kr) {
   const v = cs.map(c => RV[c.r]).sort((a, b) => b - a);
   const flush = cs.every(c => c.s === cs[0].s);
   const cnt = {}; for (const x of v) cnt[x] = (cnt[x] || 0) + 1;
   const g = Object.keys(cnt).map(Number).sort((a, b) => cnt[b] - cnt[a] || b - a);
   let st = 0;
-  if (g.length === 5) { if (v[0] - v[4] === 4) st = v[0]; else if (v[0] === 14 && v[1] === 5) st = 5; }
+  if (g.length === 5) { if (v[0] - v[4] === 4) st = v[0]; else if (v[0] === 14 && v[1] === 5) st = kr ? 13.5 : 5; } // 국내 세븐: A2345는 마운틴 다음
   let cat, k = g;
   if (st && flush) { cat = 8; k = [st]; }
   else if (cnt[g[0]] === 4) cat = 7;
@@ -25,17 +25,21 @@ function score5(cs) {
   let n = cat; for (let i = 0; i < 5; i++) n = n * 15 + (k[i] || 0);
   return n;
 }
-function best(cards) {
+function best(cards, kr) {
   let top = -1, five = null;
   const n = cards.length;
   if (n < 5) return null;
   const go = (start, acc) => {
-    if (acc.length === 5) { const x = score5(acc); if (x > top) { top = x; five = acc.slice(); } return; }
+    if (acc.length === 5) { const x = score5(acc, kr); if (x > top) { top = x; five = acc.slice(); } return; }
     for (let i = start; i <= n - (5 - acc.length); i++) { acc.push(cards[i]); go(i + 1, acc); acc.pop(); }
   };
   go(0, []);
   const cat = Math.floor(top / 15 ** 5);
-  return { score: top, cat, five, name: cat === 8 && Math.floor(top / 15 ** 4) % 15 === 14 ? '로열 플러시' : NAMES[cat] };
+  const hi = (top - cat * 15 ** 5) / 15 ** 4;
+  let name = NAMES[cat];
+  if (cat === 8) name = hi >= 14 ? '로열 플러시' : kr && hi >= 13.5 && hi < 14 ? '백스트레이트 플러시' : name;
+  if (cat === 4 && kr) name = hi >= 14 ? '마운틴' : hi >= 13.5 ? '백스트레이트' : name;
+  return { score: top, cat, five, name };
 }
 function handName(hole, board) {
   if (board.length >= 3) return best(hole.concat(board)).name;
@@ -97,7 +101,7 @@ function advance(s) {
 function finish(s, showdown) {
   s.turn = -1;
   const win = s.p.map(() => 0);
-  const ranks = s.p.map(p => showdown && alive(p) ? best(p.cards.concat(s.board)) : null);
+  const ranks = s.p.map(p => showdown && alive(p) ? best(p.cards.concat(s.board), s.kr) : null);
   const levels = [...new Set(s.p.filter(p => p.total > 0).map(p => p.total))].sort((a, b) => a - b);
   let prev = 0, carry = 0;
   for (const lv of levels) {
@@ -153,7 +157,7 @@ function equity(hole, board, opp, iters) {
 }
 
 module.exports = {
-  key: 'poker', title: '포커', min: 2, max: 8, best, score5,
+  key: 'poker', title: '텍사스 홀덤', min: 2, max: 5, best, score5, kit: { RV, START, HANDS_PER_LEVEL, BLINDS, NAMES, alive, canAct, nextSeat, put, finish, legal, deck },
   create(n) { const s = { p: Array.from({ length: n }, () => ({ chips: START })), dealer: -1, handNo: 0, log: [] }; deal(s); return s; },
   actors(s) { return s.turn >= 0 && !s.result ? [s.turn] : []; },
   act(s, i, a) {

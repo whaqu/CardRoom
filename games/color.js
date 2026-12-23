@@ -21,7 +21,7 @@ function take(s, i, n) {
 const step = (s, k = 1) => ((s.turn + s.dir * k) % s.p.length + s.p.length) % s.p.length;
 function pass(s, k = 1) { s.turn = step(s, k); s.drawn = null; }
 module.exports = {
-  key: 'color', title: '컬러 카드', min: 2, max: 8,
+  key: 'color', title: '컬러 카드', min: 2, max: 5,
   create(n) {
     const d = deck(), p = Array.from({ length: n }, () => d.splice(0, 7));
     const k = d.findIndex(c => c.c && /^\d$/.test(c.v)); const first = d.splice(k, 1)[0];
@@ -80,6 +80,7 @@ module.exports = {
     return {
       over: s.over || null,
       message: `{${s.turn}} 차례 · 지금 색 ${KN[s.color]} · ${s.dir > 0 ? '↻' : '↺'}`,
+      pile: s.pile.slice(-7), pileCount: s.pile.length, deckCount: s.deck.length,
       table: [{ label: '낸 카드', cards: [top(s)] }, { label: `남은 더미 ${s.deck.length}`, cards: [{ back: 1 }] }],
       accent: s.color, turn: s.over ? [] : [s.turn],
       seats: s.p.map((x, j) => ({ info: `${x.length}장`, tag: s.said.includes(j) ? '한 장!' : '' })),

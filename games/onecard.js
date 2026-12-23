@@ -24,7 +24,7 @@ function checkOut(s, i) {
   if (left.length === 1) { s.over = { winners: left }; log(s, `{${left[0]}} 승리!`); }
 }
 module.exports = {
-  key: 'onecard', title: '원카드', min: 2, max: 6, LIMIT,
+  key: 'onecard', title: '원카드', min: 2, max: 5, LIMIT,
   create(n) {
     const d = shuffle([...deck52(), { id: 'JKB', r: 'JK', s: 'B' }, { id: 'JKR', r: 'JK', s: 'R' }]);
     const p = Array.from({ length: n }, () => d.splice(0, 7));
@@ -72,6 +72,7 @@ module.exports = {
     return {
       over: s.over || null,
       message: `{${s.turn}} 차례 · 무늬 ${SYM[s.suit]}${s.attack ? ` · ${s.attack}장 공격 중` : ''}`,
+      pile: s.pile.slice(-7), pileCount: s.pile.length, deckCount: s.deck.length,
       table: [{ label: '낸 카드', cards: [top(s)] }, { label: `남은 더미 ${s.deck.length}`, cards: [{ back: 1 }] }],
       turn: s.over ? [] : [s.turn],
       seats: s.p.map((x, j) => ({ info: s.out[j] ? '파산' : `${x.length}장`, tag: x.length === 1 ? '원카드!' : '' })),

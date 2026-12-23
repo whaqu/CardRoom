@@ -1,9 +1,9 @@
 'use strict';
 const assert = require('assert');
 const poker = require('../games/poker');
-for (const key of ['poker', 'blackjack', 'doubt', 'color', 'onecard']) {
+for (const key of ['poker', 'seven', 'blackjack', 'doubt', 'color', 'onecard']) {
   const G = require('../games/' + key);
-  const N = key === 'poker' ? 40 : 300;
+  const N = key === 'poker' ? 40 : key === 'seven' ? 8 : 300;
   let finished = 0, steps = 0;
   for (let g = 0; g < N; g++) {
     const n = Math.max(2, G.min) + g % (G.max - Math.max(2, G.min) + 1);
@@ -16,7 +16,7 @@ for (const key of ['poker', 'blackjack', 'doubt', 'color', 'onecard']) {
       assert.strictEqual(err, null, `${key}: ${err}`);
       steps++;
       for (let i = 0; i < n; i++) JSON.stringify(G.view(s, i));
-      if (key === 'poker') assert.strictEqual(s.p.reduce((x, p) => x + p.chips + (s.result ? 0 : p.total), 0), n * 1000, 'chips');
+      if (key === 'poker' || key === 'seven') assert.strictEqual(s.p.reduce((x, p) => x + p.chips + (s.result ? 0 : p.total), 0), n * 1000, 'chips');
       if (key === 'color') assert.strictEqual(s.deck.length + s.pile.length + s.p.flat().length, 108);
       if (key === 'onecard') assert.strictEqual(s.deck.length + s.pile.length + s.p.flat().length, 54);
       if (key === 'doubt') assert.strictEqual(s.pile.length + s.p.flat().length, 52);
@@ -41,4 +41,8 @@ assert.strictEqual(poker.act(s, 0, { type: 'raise', amount: 100 }), null);
 assert.strictEqual(poker.act(s, 1, { type: 'raise', amount: 500 }), null);
 assert.strictEqual(poker.act(s, 2, { type: 'call' }), null);
 assert.deepStrictEqual(s.p.map(p => p.chips), [300, 800, 0]);
+assert.strictEqual(poker.best(C('AS KH QD JC 10S 2H 3D'), true).name, '마운틴');
+assert.strictEqual(poker.best(C('AS 2H 3D 4C 5S 9H JD'), true).name, '백스트레이트');
+assert(poker.best(C('AS 2H 3D 4C 5S'), true).score > poker.best(C('KS QH JD 10C 9S'), true).score);
+assert(poker.best(C('AS 2H 3D 4C 5S'), false).score < poker.best(C('KS QH JD 10C 9S'), false).score);
 console.log('all ok');

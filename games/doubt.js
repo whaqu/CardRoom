@@ -9,7 +9,7 @@ function endWindow(s) {
   s.turn = (s.last.by + 1) % s.p.length; s.rankIdx++; s.phase = 'play'; s.deadline = 0;
 }
 module.exports = {
-  key: 'doubt', title: '다우트', min: 2, max: 6,
+  key: 'doubt', title: '다우트', min: 2, max: 5,
   create(n) {
     const d = shuffle(deck52()), p = Array.from({ length: n }, () => []);
     d.forEach((c, i) => p[i % n].push(c)); p.forEach(sortHand);
@@ -66,6 +66,7 @@ module.exports = {
     return {
       over: s.over || null,
       message: s.phase === 'play' ? `{${s.turn}} 차례 · 선언할 숫자 ${need(s)}` : `{${s.last.by}}: "${s.last.rank} ${s.last.cards.length}장" 냈어요`,
+      pileCount: s.pile.length, reveal: s.reveal ? { lie: s.reveal.lie, cards: s.reveal.cards } : null,
       table, turn: s.over ? [] : s.phase === 'play' ? [s.turn] : [s.last.by],
       seats: s.p.map(h => ({ info: `${h.length}장` })),
       hand: s.p[i].map(c => ({ ...c, playable: mine })),

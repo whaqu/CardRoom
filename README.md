@@ -1,6 +1,6 @@
 # CardRoom
 
-포커, 블랙잭, 다우트, 컬러 카드, 원카드. 초대 코드로 친구와 하거나 AI와 합니다. 세로 화면 전용.
+세븐 포커, 텍사스 홀덤, 블랙잭, 다우트, 컬러 카드, 원카드. 초대 코드로 친구와 하거나 AI와 합니다. 세로 화면 전용.
 
 - 화면: `docs/` (GitHub Pages)
 - 게임 서버: Supabase Edge Function `cardroom` (`src/`, `games/`)

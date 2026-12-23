@@ -46,7 +46,7 @@ function settle(s) {
   if (s.p.every(p => p.chips <= 0)) s.over = true;
 }
 module.exports = {
-  key: 'blackjack', title: '블랙잭', min: 1, max: 7, total,
+  key: 'blackjack', title: '블랙잭', min: 1, max: 5, total,
   create(n) { const s = { p: Array.from({ length: n }, () => ({ chips: 1000 })), deck: [], log: [] }; startBet(s); return s; },
   actors(s) {
     if (s.over) return [];

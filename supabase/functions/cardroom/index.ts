@@ -76,7 +76,7 @@ var require_poker = __commonJS({
     var START = 1e3;
     var HANDS_PER_LEVEL = 8;
     var BLINDS = [10, 15, 25, 40, 60, 100, 150, 250, 400];
-    function score5(cs) {
+    function score5(cs, kr) {
       const v = cs.map((c) => RV[c.r]).sort((a, b) => b - a);
       const flush = cs.every((c) => c.s === cs[0].s);
       const cnt = {};
@@ -85,7 +85,7 @@ var require_poker = __commonJS({
       let st = 0;
       if (g.length === 5) {
         if (v[0] - v[4] === 4) st = v[0];
-        else if (v[0] === 14 && v[1] === 5) st = 5;
+        else if (v[0] === 14 && v[1] === 5) st = kr ? 13.5 : 5;
       }
       let cat, k = g;
       if (st && flush) {
@@ -105,13 +105,13 @@ var require_poker = __commonJS({
       for (let i = 0; i < 5; i++) n = n * 15 + (k[i] || 0);
       return n;
     }
-    function best(cards) {
+    function best(cards, kr) {
       let top = -1, five = null;
       const n = cards.length;
       if (n < 5) return null;
       const go = (start, acc) => {
         if (acc.length === 5) {
-          const x = score5(acc);
+          const x = score5(acc, kr);
           if (x > top) {
             top = x;
             five = acc.slice();
@@ -126,7 +126,11 @@ var require_poker = __commonJS({
       };
       go(0, []);
       const cat = Math.floor(top / 15 ** 5);
-      return { score: top, cat, five, name: cat === 8 && Math.floor(top / 15 ** 4) % 15 === 14 ? "\uB85C\uC5F4 \uD50C\uB7EC\uC2DC" : NAMES[cat] };
+      const hi = (top - cat * 15 ** 5) / 15 ** 4;
+      let name = NAMES[cat];
+      if (cat === 8) name = hi >= 14 ? "\uB85C\uC5F4 \uD50C\uB7EC\uC2DC" : kr && hi >= 13.5 && hi < 14 ? "\uBC31\uC2A4\uD2B8\uB808\uC774\uD2B8 \uD50C\uB7EC\uC2DC" : name;
+      if (cat === 4 && kr) name = hi >= 14 ? "\uB9C8\uC6B4\uD2F4" : hi >= 13.5 ? "\uBC31\uC2A4\uD2B8\uB808\uC774\uD2B8" : name;
+      return { score: top, cat, five, name };
     }
     function handName(hole, board) {
       if (board.length >= 3) return best(hole.concat(board)).name;
@@ -214,7 +218,7 @@ var require_poker = __commonJS({
     function finish(s, showdown) {
       s.turn = -1;
       const win = s.p.map(() => 0);
-      const ranks = s.p.map((p) => showdown && alive(p) ? best(p.cards.concat(s.board)) : null);
+      const ranks = s.p.map((p) => showdown && alive(p) ? best(p.cards.concat(s.board), s.kr) : null);
       const levels = [...new Set(s.p.filter((p) => p.total > 0).map((p) => p.total))].sort((a, b) => a - b);
       let prev = 0, carry = 0;
       for (const lv of levels) {
@@ -292,11 +296,12 @@ var require_poker = __commonJS({
     }
     module.exports = {
       key: "poker",
-      title: "\uD3EC\uCEE4",
+      title: "\uD14D\uC0AC\uC2A4 \uD640\uB364",
       min: 2,
-      max: 8,
+      max: 5,
       best,
       score5,
+      kit: { RV, START, HANDS_PER_LEVEL, BLINDS, NAMES, alive, canAct, nextSeat, put, finish, legal, deck },
       create(n) {
         const s = { p: Array.from({ length: n }, () => ({ chips: START })), dealer: -1, handNo: 0, log: [] };
         deal(s);
@@ -478,7 +483,7 @@ var require_blackjack = __commonJS({
       key: "blackjack",
       title: "\uBE14\uB799\uC7AD",
       min: 1,
-      max: 7,
+      max: 5,
       total,
       create(n) {
         const s = { p: Array.from({ length: n }, () => ({ chips: 1e3 })), deck: [], log: [] };
@@ -582,7 +587,7 @@ var require_doubt = __commonJS({
       key: "doubt",
       title: "\uB2E4\uC6B0\uD2B8",
       min: 2,
-      max: 6,
+      max: 5,
       create(n) {
         const d = shuffle(deck52()), p = Array.from({ length: n }, () => []);
         d.forEach((c, i) => p[i % n].push(c));
@@ -659,6 +664,8 @@ var require_doubt = __commonJS({
         return {
           over: s.over || null,
           message: s.phase === "play" ? `{${s.turn}} \uCC28\uB840 \xB7 \uC120\uC5B8\uD560 \uC22B\uC790 ${need(s)}` : `{${s.last.by}}: "${s.last.rank} ${s.last.cards.length}\uC7A5" \uB0C8\uC5B4\uC694`,
+          pileCount: s.pile.length,
+          reveal: s.reveal ? { lie: s.reveal.lie, cards: s.reveal.cards } : null,
           table,
           turn: s.over ? [] : s.phase === "play" ? [s.turn] : [s.last.by],
           seats: s.p.map((h) => ({ info: `${h.length}\uC7A5` })),
@@ -717,7 +724,7 @@ var require_color = __commonJS({
       key: "color",
       title: "\uCEEC\uB7EC \uCE74\uB4DC",
       min: 2,
-      max: 8,
+      max: 5,
       create(n) {
         const d = deck(), p = Array.from({ length: n }, () => d.splice(0, 7));
         const k = d.findIndex((c) => c.c && /^\d$/.test(c.v));
@@ -814,6 +821,9 @@ var require_color = __commonJS({
         return {
           over: s.over || null,
           message: `{${s.turn}} \uCC28\uB840 \xB7 \uC9C0\uAE08 \uC0C9 ${KN[s.color]} \xB7 ${s.dir > 0 ? "\u21BB" : "\u21BA"}`,
+          pile: s.pile.slice(-7),
+          pileCount: s.pile.length,
+          deckCount: s.deck.length,
           table: [{ label: "\uB0B8 \uCE74\uB4DC", cards: [top(s)] }, { label: `\uB0A8\uC740 \uB354\uBBF8 ${s.deck.length}`, cards: [{ back: 1 }] }],
           accent: s.color,
           turn: s.over ? [] : [s.turn],
@@ -881,7 +891,7 @@ var require_onecard = __commonJS({
       key: "onecard",
       title: "\uC6D0\uCE74\uB4DC",
       min: 2,
-      max: 6,
+      max: 5,
       LIMIT,
       create(n) {
         const d = shuffle([...deck52(), { id: "JKB", r: "JK", s: "B" }, { id: "JKR", r: "JK", s: "R" }]);
@@ -943,6 +953,9 @@ var require_onecard = __commonJS({
         return {
           over: s.over || null,
           message: `{${s.turn}} \uCC28\uB840 \xB7 \uBB34\uB2AC ${SYM[s.suit]}${s.attack ? ` \xB7 ${s.attack}\uC7A5 \uACF5\uACA9 \uC911` : ""}`,
+          pile: s.pile.slice(-7),
+          pileCount: s.pile.length,
+          deckCount: s.deck.length,
           table: [{ label: "\uB0B8 \uCE74\uB4DC", cards: [top(s)] }, { label: `\uB0A8\uC740 \uB354\uBBF8 ${s.deck.length}`, cards: [{ back: 1 }] }],
           turn: s.over ? [] : [s.turn],
           seats: s.p.map((x, j) => ({ info: s.out[j] ? "\uD30C\uC0B0" : `${x.length}\uC7A5`, tag: x.length === 1 ? "\uC6D0\uCE74\uB4DC!" : "" })),
@@ -956,13 +969,269 @@ var require_onecard = __commonJS({
   }
 });
 
+// games/seven.js
+var require_seven = __commonJS({
+  "games/seven.js"(exports, module) {
+    "use strict";
+    var { chance, rnd, log } = require_common();
+    var poker2 = require_poker();
+    var { best } = poker2;
+    var { RV, START, HANDS_PER_LEVEL, BLINDS, alive, canAct, nextSeat, put, finish, legal, deck } = poker2.kit;
+    function openScore(cs) {
+      const cnt = {};
+      for (const c of cs) cnt[RV[c.r]] = (cnt[RV[c.r]] || 0) + 1;
+      const g = Object.keys(cnt).map(Number).sort((a, b) => cnt[b] - cnt[a] || b - a);
+      let n = 0;
+      for (let i = 0; i < 4; i++) n = n * 75 + (g[i] ? cnt[g[i]] * 15 + g[i] : 0);
+      return n;
+    }
+    function handName(cs) {
+      if (cs.length >= 5) return best(cs, true).name;
+      const n = Object.values(cs.reduce((m, c) => (m[c.r] = (m[c.r] || 0) + 1, m), {})).sort((a, b) => b - a);
+      return n[0] === 4 ? "\uD3EC\uCE74\uB4DC" : n[0] === 3 ? "\uD2B8\uB9AC\uD50C" : n[0] === 2 ? n[1] === 2 ? "\uD22C \uD398\uC5B4" : "\uC6D0 \uD398\uC5B4" : "\uD558\uC774\uCE74\uB4DC";
+    }
+    function deal(s) {
+      for (const p of s.p) Object.assign(p, { out: p.chips <= 0, folded: false, bet: 0, total: 0, cards: [], acted: false, last: "", ready: false });
+      const inGame = s.p.filter((p) => !p.out);
+      if (inGame.length < 2) {
+        s.over = true;
+        return;
+      }
+      s.handNo++;
+      const lv = Math.min(BLINDS.length - 1, Math.floor((s.handNo - 1) / HANDS_PER_LEVEL));
+      s.ante = BLINDS[lv];
+      s.bb = s.ante * 2;
+      s.dealer = nextSeat(s, s.dealer, (p) => !p.out);
+      s.deck = deck();
+      s.result = null;
+      s.street = 0;
+      s.cur = 0;
+      s.minRaise = s.bb;
+      s.turn = -1;
+      for (const p of inGame) {
+        p.cards = [0, 1, 2, 3].map(() => ({ ...s.deck.pop(), up: false }));
+        put(s, s.p.indexOf(p), s.ante);
+        p.bet = 0;
+      }
+      log(s, `${s.handNo}\uBC88\uC9F8 \uD310 \xB7 \uAE30\uBCF8\uAE08 ${s.ante}`);
+    }
+    function firstSeat(s) {
+      let top = -1, who = -1;
+      s.p.forEach((p, i) => {
+        if (!canAct(p)) return;
+        const x = openScore(p.cards.filter((c) => c.up));
+        if (x > top) {
+          top = x;
+          who = i;
+        }
+      });
+      return who;
+    }
+    function openBetting(s) {
+      for (const p of s.p) {
+        p.bet = 0;
+        p.acted = false;
+        if (canAct(p)) p.last = "";
+      }
+      s.cur = 0;
+      s.minRaise = s.bb;
+      if (s.p.filter(canAct).length < 2) return nextStreet(s);
+      s.turn = firstSeat(s);
+    }
+    function nextStreet(s) {
+      if (s.street === 4) return finish(s, true);
+      s.street++;
+      for (const p of s.p) if (alive(p)) p.cards.push({ ...s.deck.pop(), up: s.street < 4 });
+      openBetting(s);
+    }
+    function advance(s) {
+      if (s.p.filter(alive).length === 1) return finish(s, false);
+      const need = (p) => canAct(p) && (!p.acted || p.bet < s.cur);
+      const able = s.p.filter(canAct);
+      const lonely = able.length === 1 && able[0].bet >= s.cur;
+      const j = lonely ? -1 : nextSeat(s, s.turn, need);
+      if (j >= 0) {
+        s.turn = j;
+        return;
+      }
+      nextStreet(s);
+    }
+    function equity(s, i, iters) {
+      const me = s.p[i];
+      const opps = s.p.filter((p, j) => j !== i && alive(p));
+      const seen = new Set(me.cards.map((c) => c.id));
+      for (const p of s.p) for (const c of p.cards) if (c.up) seen.add(c.id);
+      const rest = deck().filter((c) => !seen.has(c.id));
+      let w = 0;
+      for (let t = 0; t < iters; t++) {
+        let k = rest.length;
+        const draw = () => {
+          const j = rnd(k);
+          k--;
+          const c = rest[j];
+          rest[j] = rest[k];
+          rest[k] = c;
+          return c;
+        };
+        const fill = (cs) => {
+          const a = cs.slice();
+          while (a.length < 7) a.push(draw());
+          return best(a, true).score;
+        };
+        const mine = fill(me.cards);
+        let lose = false, tie = 0;
+        for (const o of opps) {
+          const x = fill(o.cards.filter((c) => c.up));
+          if (x > mine) {
+            lose = true;
+            break;
+          }
+          if (x === mine) tie++;
+        }
+        if (!lose) w += 1 / (tie + 1);
+      }
+      return w / iters;
+    }
+    function keep(cs) {
+      const v = cs.map((c) => RV[c.r]).sort((a, b) => a - b);
+      const pairs = 3 - new Set(v).size;
+      const suited = cs.every((c) => c.s === cs[0].s) ? 40 : new Set(cs.map((c) => c.s)).size === 2 ? 8 : 0;
+      const run = pairs === 0 && v[2] - v[0] <= 4 ? 24 - (v[2] - v[0]) * 3 : 0;
+      return pairs * 80 + suited + run + v.reduce((a, b) => a + b, 0) / 3;
+    }
+    module.exports = {
+      key: "seven",
+      title: "\uC138\uBE10 \uD3EC\uCEE4",
+      min: 2,
+      max: 5,
+      openScore,
+      create(n) {
+        const s = { kr: true, board: [], p: Array.from({ length: n }, () => ({ chips: START })), dealer: -1, handNo: 0, log: [] };
+        deal(s);
+        return s;
+      },
+      actors(s) {
+        if (s.result || s.over) return [];
+        if (s.turn < 0) return s.p.map((p, i) => i).filter((i) => alive(s.p[i]) && !s.p[i].ready);
+        return [s.turn];
+      },
+      act(s, i, a) {
+        if (a.type === "next") {
+          if (!s.result || s.over) return "\uC9C0\uAE08\uC740 \uC548 \uB3FC\uC694";
+          deal(s);
+          return null;
+        }
+        const p = s.p[i];
+        if (a.type === "choose") {
+          if (s.result || s.turn >= 0 || !alive(p) || p.ready) return "\uC9C0\uAE08\uC740 \uC548 \uB3FC\uC694";
+          const d = p.cards.find((c) => c.id === a.discard), o = p.cards.find((c) => c.id === a.open);
+          if (!d || !o || d === o) return "\uBC84\uB9B4 \uCE74\uB4DC\uC640 \uACF5\uAC1C\uD560 \uCE74\uB4DC\uB97C \uACE8\uB77C\uC8FC\uC138\uC694";
+          p.cards = p.cards.filter((c) => c !== d && c !== o).concat({ ...o, up: true });
+          p.ready = true;
+          if (s.p.every((q) => !alive(q) || q.ready)) openBetting(s);
+          return null;
+        }
+        if (s.result || s.turn !== i) return "\uB0B4 \uCC28\uB840\uAC00 \uC544\uB2C8\uC5D0\uC694";
+        const L = legal(s, i);
+        if (a.type === "fold") {
+          p.folded = true;
+          p.last = "\uB2E4\uC774";
+        } else if (a.type === "call") {
+          put(s, i, L.toCall);
+          p.last = L.toCall ? p.chips ? "\uCF5C" : "\uC62C\uC778" : "\uCCB4\uD06C";
+        } else if (a.type === "raise") {
+          if (!L.canRaise) return "\uB808\uC774\uC988\uD560 \uC218 \uC5C6\uC5B4\uC694";
+          const to = Math.floor(Number(a.amount));
+          if (!(to >= L.min && to <= L.max && to > s.cur)) return "\uAE08\uC561\uC744 \uD655\uC778\uD574 \uC8FC\uC138\uC694";
+          const size = to - s.cur, opened = s.cur > 0;
+          put(s, i, to - p.bet);
+          if (size >= s.minRaise) {
+            s.minRaise = size;
+            for (const q of s.p) q.acted = false;
+          }
+          s.cur = to;
+          p.last = p.chips === 0 ? "\uC62C\uC778" : opened ? "\uB808\uC774\uC988" : "\uBCB3";
+        } else return "\uC54C \uC218 \uC5C6\uB294 \uD589\uB3D9";
+        p.acted = true;
+        log(s, `{${i}} ${p.last}${a.type === "fold" || p.last === "\uCCB4\uD06C" ? "" : " " + p.bet}`);
+        advance(s);
+        return null;
+      },
+      bot(s, i) {
+        const p = s.p[i];
+        if (s.turn < 0) {
+          let top = null;
+          for (const d of p.cards) {
+            const rest = p.cards.filter((c) => c !== d), x = keep(rest);
+            if (!top || x > top.x) top = { x, d, rest };
+          }
+          const rank = (c) => (top.rest.filter((y) => y.r === c.r).length > 1 ? 100 : 0) + RV[c.r];
+          const o = top.rest.slice().sort((a, b) => rank(a) - rank(b))[0];
+          return { type: "choose", discard: top.d.id, open: o.id };
+        }
+        const L = legal(s, i);
+        const opp = s.p.filter((q, j) => j !== i && alive(q)).length;
+        const eq = equity(s, i, 80);
+        const pot = s.p.reduce((a, q) => a + q.total, 0);
+        const odds = L.toCall / (pot + L.toCall || 1);
+        const strength = eq * (opp + 1);
+        const raise = (f) => ({ type: "raise", amount: Math.max(L.min, Math.min(L.max, s.cur + Math.round(Math.max(s.bb, pot * f) / 5) * 5)) });
+        const big = L.toCall > p.chips * 0.4;
+        if (L.canRaise && (strength > 1.6 && eq > 0.4 && chance(0.6) || eq > 0.85) && (!big || eq > 0.65)) return raise(eq > 0.75 ? 0.5 : 0.25);
+        if (L.canRaise && !L.toCall && chance(0.08)) return raise(0.25);
+        if (!L.toCall) return { type: "call" };
+        if (big && eq < 0.5) return { type: "fold" };
+        if (eq >= odds + 0.03 || s.street === 0 && L.toCall <= s.bb) return { type: "call" };
+        return chance(0.05) ? { type: "call" } : { type: "fold" };
+      },
+      view(s, i) {
+        const res = s.result, me = s.p[i];
+        const L = !res && s.turn === i ? legal(s, i) : null;
+        const show = (p, j) => j === i || res && res.showdown && alive(p);
+        return {
+          over: s.over ? { winners: s.p.map((p, j) => j).filter((j) => s.p[j].chips > 0) } : null,
+          poker: {
+            seven: true,
+            handNo: s.handNo,
+            ante: s.ante,
+            street: s.street,
+            board: [],
+            dealer: s.dealer,
+            turn: res ? -1 : s.turn,
+            pot: s.p.reduce((a, p) => a + p.total, 0),
+            cur: s.cur,
+            result: res,
+            legal: L,
+            choose: !res && s.turn < 0 && alive(me) && !me.ready ? me.cards : null,
+            choosing: !res && s.turn < 0,
+            myHand: me.cards.length && !me.folded ? handName(me.cards) : "",
+            seats: s.p.map((p, j) => ({
+              chips: p.chips,
+              bet: p.bet,
+              folded: p.folded,
+              out: p.out,
+              last: p.last,
+              cards: p.cards.map((c) => show(p, j) ? c : c.up && !(!res && s.turn < 0) ? c : { back: 1 }),
+              hand: res && res.showdown && alive(p) ? best(p.cards, true).name : ""
+            }))
+          },
+          log: s.log
+        };
+      }
+    };
+  }
+});
+
 // src/edge.js
 var import_poker = __toESM(require_poker());
 var import_blackjack = __toESM(require_blackjack());
 var import_doubt = __toESM(require_doubt());
 var import_color = __toESM(require_color());
 var import_onecard = __toESM(require_onecard());
-var GAMES = { poker: import_poker.default, blackjack: import_blackjack.default, doubt: import_doubt.default, color: import_color.default, onecard: import_onecard.default };
+var import_seven = __toESM(require_seven());
+var sizeOf = (G, n) => Math.max(G.min, Math.min(G.max, Math.floor(Number(n)) || G.max));
+var GAMES = { poker: import_poker.default, seven: import_seven.default, blackjack: import_blackjack.default, doubt: import_doubt.default, color: import_color.default, onecard: import_onecard.default };
+var isPoker = (g) => g === "poker" || g === "seven";
 var OFFLINE_MS = 15e3;
 var AWAY_DELAY = 5e3;
 var CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -1003,6 +1272,7 @@ function createHandler({ url, key, botDelay = 1100 }) {
       title: G.title,
       min: G.min,
       max: G.max,
+      size: sizeOf(G, d.size),
       me,
       host: d.host,
       started: !!d.state,
@@ -1015,13 +1285,13 @@ function createHandler({ url, key, botDelay = 1100 }) {
   function collect(d, out) {
     const s = d.state;
     if (!s) return;
-    const k = d.game === "poker" ? s.result ? `p${s.handNo}` : null : d.game === "blackjack" ? s.phase === "done" ? `b${s.round}` : null : s.over ? "end" : null;
+    const k = isPoker(d.game) ? s.result ? `p${s.handNo}` : null : d.game === "blackjack" ? s.phase === "done" ? `b${s.round}` : null : s.over ? "end" : null;
     if (!k || d.recKey === k) return;
     d.recKey = k;
     const w = [], l = [];
     d.seats.forEach((seat, i) => {
       if (seat.bot) return;
-      if (d.game === "poker") {
+      if (isPoker(d.game)) {
         if (s.p[i].total > 0) (s.result.winners.some((x) => x.i === i) ? w : l).push(seat.uid);
       } else if (d.game === "blackjack") {
         const r = s.p[i].res;
@@ -1029,7 +1299,7 @@ function createHandler({ url, key, botDelay = 1100 }) {
         else if (/^(패배|버스트)/.test(r)) l.push(seat.uid);
       } else (s.over.winners.includes(i) ? w : l).push(seat.uid);
     });
-    if (w.length + l.length) out.push({ p_game: d.game, p_winners: w, p_losers: l });
+    if (w.length + l.length) out.push({ p_game: isPoker(d.game) ? "poker" : d.game, p_winners: w, p_losers: l });
   }
   function removeSeat(d, i) {
     d.seats.splice(i, 1);
@@ -1040,8 +1310,8 @@ function createHandler({ url, key, botDelay = 1100 }) {
   function leave(d, i, out) {
     const s = d.state, seat = d.seats[i];
     if (!s) return removeSeat(d, i);
-    const playing = d.game === "poker" ? !s.result && !s.over && s.p[i].total > 0 : d.game === "blackjack" ? s.phase === "play" && s.p[i].bet > 0 : !s.over;
-    if (playing) out.push({ p_game: d.game, p_winners: [], p_losers: [seat.uid] });
+    const playing = isPoker(d.game) ? !s.result && !s.over && s.p[i].total > 0 : d.game === "blackjack" ? s.phase === "play" && s.p[i].bet > 0 : !s.over;
+    if (playing) out.push({ p_game: isPoker(d.game) ? "poker" : d.game, p_winners: [], p_losers: [seat.uid] });
     d.seats[i] = { bot: true };
     if (d.host === i) d.host = Math.max(0, d.seats.findIndex((x) => !x.bot));
   }
@@ -1122,7 +1392,7 @@ function createHandler({ url, key, botDelay = 1100 }) {
       for (let k = 0; k < 5; k++) {
         const c = Array.from({ length: 5 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[rand(32)]).join("");
         const now = Date.now();
-        const d = { game: m.game, host: 0, state: null, seats: [{ uid, nick: user.nickname, ready: false, seen: now }] };
+        const d = { game: m.game, size: sizeOf(GAMES[m.game], m.size), host: 0, state: null, seats: [{ uid, nick: user.nickname, ready: false, seen: now }] };
         if (await rpc("cardroom_room_save", { p_code: c, p_data: d, p_version: 0 })) return { msgs: [{ t: "joined", code: c }, roomMessage(c, d, 0, now)], wait: 3e3 };
       }
       return fail("\uBC29\uC744 \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC5B4\uC694");
@@ -1134,7 +1404,7 @@ function createHandler({ url, key, botDelay = 1100 }) {
       let i = d.seats.findIndex((s) => s.uid === uid);
       if (m.t === "join" && i < 0) {
         if (d.state) return fail("\uC774\uBBF8 \uC2DC\uC791\uD55C \uBC29\uC774\uC5D0\uC694");
-        if (d.seats.length >= G.max) return fail("\uBC29\uC774 \uAF49 \uCC3C\uC5B4\uC694");
+        if (d.seats.length >= sizeOf(G, d.size)) return fail("\uBC29\uC774 \uAF49 \uCC3C\uC5B4\uC694");
         i = d.seats.push({ uid, nick: user.nickname, ready: false, seen: now }) - 1;
       }
       if (i < 0) return { msgs: [{ t: "gone", text: "\uBC29\uC5D0\uC11C \uB098\uAC14\uC5B4\uC694" }] };
@@ -1145,14 +1415,20 @@ function createHandler({ url, key, botDelay = 1100 }) {
       if (m.t === "tick") quiet = !tick(d, now);
       else if (m.t === "join") seat.seen = now;
       else if (m.t === "addBot") {
-        if (host && !d.state && d.seats.length < G.max) d.seats.push({ bot: true });
+        if (host && !d.state && d.seats.length < sizeOf(G, d.size)) d.seats.push({ bot: true });
+      } else if (m.t === "size") {
+        if (host && !d.state) {
+          d.size = sizeOf(G, m.size);
+          while (d.seats.length > d.size && d.seats.at(-1).bot) d.seats.pop();
+          d.size = Math.max(d.size, d.seats.length);
+        }
       } else if (m.t === "ready") {
         if (!host && (!d.state || d.state.over)) seat.ready = !!m.on;
       } else if (m.t === "kick") {
         if (host && !d.state && d.seats[m.seat] && m.seat !== i) removeSeat(d, m.seat);
       } else if (m.t === "start") {
         if (host && (!d.state || d.state.over)) {
-          if (d.seats.length < G.min) error = `${G.min}\uBA85 \uC774\uC0C1 \uD544\uC694\uD574\uC694. AI\uB97C \uCD94\uAC00\uD574 \uBCF4\uC138\uC694`;
+          if (d.seats.length < (d.state ? G.min : sizeOf(G, d.size))) error = `${sizeOf(G, d.size)}\uBA85\uC774 \uBAA8\uC5EC\uC57C \uD574\uC694. AI\uB97C \uCD94\uAC00\uD558\uAC70\uB098 \uC778\uC6D0\uC744 \uC904\uC5EC\uC8FC\uC138\uC694`;
           else if (!guestsReady(d, now)) error = "\uBAA8\uB450 \uC900\uBE44\uC644\uB8CC\uB97C \uB20C\uB7EC\uC57C \uC2DC\uC791\uD560 \uC218 \uC788\uC5B4\uC694";
           else {
             d.state = G.create(d.seats.length);

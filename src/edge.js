@@ -5,7 +5,10 @@ import blackjack from '../games/blackjack.js';
 import doubt from '../games/doubt.js';
 import color from '../games/color.js';
 import onecard from '../games/onecard.js';
-const GAMES = { poker, blackjack, doubt, color, onecard };
+import seven from '../games/seven.js';
+const sizeOf = (G, n) => Math.max(G.min, Math.min(G.max, Math.floor(Number(n)) || G.max));
+const GAMES = { poker, seven, blackjack, doubt, color, onecard };
+const isPoker = g => g === 'poker' || g === 'seven'; // 전적은 '포커'로 합산
 
 const OFFLINE_MS = 15000, AWAY_DELAY = 5000;
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -33,7 +36,7 @@ export function createHandler({ url, key, botDelay = 1100 }) {
     let view = null;
     if (d.state) { view = G.view(d.state, me); view.message = fill(view.message); view.log = view.log.slice(-12).map(fill); }
     return {
-      t: 'room', code, game: d.game, title: G.title, min: G.min, max: G.max, me, host: d.host, started: !!d.state, now,
+      t: 'room', code, game: d.game, title: G.title, min: G.min, max: G.max, size: sizeOf(G, d.size), me, host: d.host, started: !!d.state, now,
       players: d.seats.map((s, j) => ({ name: names[j], bot: !!s.bot, online: !!s.bot || online(s, now), ready: !!s.bot || !!s.ready })),
       allReady: guestsReady(d, now), view,
     };
@@ -42,17 +45,17 @@ export function createHandler({ url, key, botDelay = 1100 }) {
   // 전적: 포커는 칩을 건 판마다, 블랙잭은 라운드마다(무승부 제외), 나머지는 게임마다
   function collect(d, out) {
     const s = d.state; if (!s) return;
-    const k = d.game === 'poker' ? (s.result ? `p${s.handNo}` : null) : d.game === 'blackjack' ? (s.phase === 'done' ? `b${s.round}` : null) : (s.over ? 'end' : null);
+    const k = isPoker(d.game) ? (s.result ? `p${s.handNo}` : null) : d.game === 'blackjack' ? (s.phase === 'done' ? `b${s.round}` : null) : (s.over ? 'end' : null);
     if (!k || d.recKey === k) return;
     d.recKey = k;
     const w = [], l = [];
     d.seats.forEach((seat, i) => {
       if (seat.bot) return;
-      if (d.game === 'poker') { if (s.p[i].total > 0) (s.result.winners.some(x => x.i === i) ? w : l).push(seat.uid); }
+      if (isPoker(d.game)) { if (s.p[i].total > 0) (s.result.winners.some(x => x.i === i) ? w : l).push(seat.uid); }
       else if (d.game === 'blackjack') { const r = s.p[i].res; if (/^(승리|블랙잭)/.test(r)) w.push(seat.uid); else if (/^(패배|버스트)/.test(r)) l.push(seat.uid); }
       else (s.over.winners.includes(i) ? w : l).push(seat.uid);
     });
-    if (w.length + l.length) out.push({ p_game: d.game, p_winners: w, p_losers: l });
+    if (w.length + l.length) out.push({ p_game: isPoker(d.game) ? 'poker' : d.game, p_winners: w, p_losers: l });
   }
   function removeSeat(d, i) {
     d.seats.splice(i, 1);
@@ -63,8 +66,8 @@ export function createHandler({ url, key, botDelay = 1100 }) {
   function leave(d, i, out) {
     const s = d.state, seat = d.seats[i];
     if (!s) return removeSeat(d, i);
-    const playing = d.game === 'poker' ? !s.result && !s.over && s.p[i].total > 0 : d.game === 'blackjack' ? s.phase === 'play' && s.p[i].bet > 0 : !s.over;
-    if (playing) out.push({ p_game: d.game, p_winners: [], p_losers: [seat.uid] });
+    const playing = isPoker(d.game) ? !s.result && !s.over && s.p[i].total > 0 : d.game === 'blackjack' ? s.phase === 'play' && s.p[i].bet > 0 : !s.over;
+    if (playing) out.push({ p_game: isPoker(d.game) ? 'poker' : d.game, p_winners: [], p_losers: [seat.uid] });
     d.seats[i] = { bot: true };
     if (d.host === i) d.host = Math.max(0, d.seats.findIndex(x => !x.bot));
   }
@@ -138,7 +141,7 @@ export function createHandler({ url, key, botDelay = 1100 }) {
       for (let k = 0; k < 5; k++) {
         const c = Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[rand(32)]).join('');
         const now = Date.now();
-        const d = { game: m.game, host: 0, state: null, seats: [{ uid, nick: user.nickname, ready: false, seen: now }] };
+        const d = { game: m.game, size: sizeOf(GAMES[m.game], m.size), host: 0, state: null, seats: [{ uid, nick: user.nickname, ready: false, seen: now }] };
         if (await rpc('cardroom_room_save', { p_code: c, p_data: d, p_version: 0 })) return { msgs: [{ t: 'joined', code: c }, roomMessage(c, d, 0, now)], wait: 3000 };
       }
       return fail('방을 만들지 못했어요');
@@ -151,7 +154,7 @@ export function createHandler({ url, key, botDelay = 1100 }) {
       let i = d.seats.findIndex(s => s.uid === uid);
       if (m.t === 'join' && i < 0) {
         if (d.state) return fail('이미 시작한 방이에요');
-        if (d.seats.length >= G.max) return fail('방이 꽉 찼어요');
+        if (d.seats.length >= sizeOf(G, d.size)) return fail('방이 꽉 찼어요');
         i = d.seats.push({ uid, nick: user.nickname, ready: false, seen: now }) - 1;
       }
       if (i < 0) return { msgs: [{ t: 'gone', text: '방에서 나갔어요' }] };
@@ -162,12 +165,19 @@ export function createHandler({ url, key, botDelay = 1100 }) {
       let error = null, quiet = false;
       if (m.t === 'tick') quiet = !tick(d, now);
       else if (m.t === 'join') seat.seen = now;
-      else if (m.t === 'addBot') { if (host && !d.state && d.seats.length < G.max) d.seats.push({ bot: true }); }
+      else if (m.t === 'addBot') { if (host && !d.state && d.seats.length < sizeOf(G, d.size)) d.seats.push({ bot: true }); }
+      else if (m.t === 'size') {
+        if (host && !d.state) {
+          d.size = sizeOf(G, m.size);
+          while (d.seats.length > d.size && d.seats.at(-1).bot) d.seats.pop(); // 줄일 때는 뒤의 AI부터 뺌
+          d.size = Math.max(d.size, d.seats.length);
+        }
+      }
       else if (m.t === 'ready') { if (!host && (!d.state || d.state.over)) seat.ready = !!m.on; }
       else if (m.t === 'kick') { if (host && !d.state && d.seats[m.seat] && m.seat !== i) removeSeat(d, m.seat); }
       else if (m.t === 'start') {
         if (host && (!d.state || d.state.over)) {
-          if (d.seats.length < G.min) error = `${G.min}명 이상 필요해요. AI를 추가해 보세요`;
+          if (d.seats.length < (d.state ? G.min : sizeOf(G, d.size))) error = `${sizeOf(G, d.size)}명이 모여야 해요. AI를 추가하거나 인원을 줄여주세요`;
           else if (!guestsReady(d, now)) error = '모두 준비완료를 눌러야 시작할 수 있어요';
           else { d.state = G.create(d.seats.length); d.recKey = d.botAt = d.catchAt = null; for (const s of d.seats) if (!s.bot) s.ready = false; tick(d, now); }
         }

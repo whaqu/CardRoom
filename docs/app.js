@@ -4,19 +4,24 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const SYM = { S: '♠', H: '♥', D: '♦', C: '♣' };
 const CV = { skip: '⊘', rev: '⇄', d2: '+2', wild: '★', w4: '+4' };
 const GAMES = [
-  ['poker', '포커', '텍사스 홀덤 · 2~8명'], ['blackjack', '블랙잭', '21에 가깝게 · 1~7명'], ['doubt', '다우트', '거짓말 간파 · 2~6명'],
-  ['color', '컬러 카드', '색·숫자 맞추기 · 2~8명'], ['onecard', '원카드', '먼저 비우기 · 2~6명'],
+  ['poker', '포커', '세븐 · 홀덤'], ['blackjack', '블랙잭', '21에 가깝게 · 1~5명'], ['doubt', '다우트', '거짓말 간파 · 2~5명'],
+  ['color', '컬러 카드', '색·숫자 맞추기 · 2~5명'], ['onecard', '원카드', '먼저 비우기 · 2~5명'],
 ];
+const POKER_KINDS = { seven: ['세븐 포커', '2~5명'], poker: ['텍사스 홀덤', '2~5명'] };
+const sizeLabel = k => k === 1 ? '혼자' : k === 2 ? '1:1' : Array(k).fill(1).join(':');
+const sizeRow = (sizes, on) => `<div class="row sizes">${sizes.map(k => `<button class="${k === on ? 'sel' : ''}" data-size="${k}">${sizeLabel(k)}</button>`).join('')}</div>`;
+const isPoker = g => g === 'poker' || g === 'seven';
 const RULES = {
+  seven: '4장을 받아 1장은 버리고 1장은 공개해요. 4·5·6번째 카드는 공개, 마지막 7번째는 비공개. 7장 중 가장 좋은 5장으로 겨뤄요. 공개 카드가 가장 센 사람부터 베팅합니다. A2345(백스트레이트)는 10JQKA(마운틴) 다음으로 센 스트레이트예요. 족보와 숫자가 같으면 팟을 나눠요. 시작 칩 1000, 기본금은 8판마다 올라요.',
   blackjack: '합이 21에 가까운 쪽이 이겨요. A는 1 또는 11, J·Q·K는 10. 딜러는 17 이상이면 멈춥니다. 블랙잭은 1.5배. 더블은 베팅을 두 배로 하고 한 장만 더 받아요.',
   doubt: 'A, 2, 3 … K 순서로 선언할 숫자가 정해져요. 1~4장을 뒤집어 내며 거짓말도 가능합니다. 누군가 “다우트!”를 외쳐 거짓이면 낸 사람이, 진짜면 외친 사람이 더미를 가져가요. 8초 안에 외치지 않으면 넘어갑니다. 먼저 손을 비우면 승리.',
   color: '바닥 카드와 색이나 모양이 같으면 낼 수 있어요. +4는 지금 색 카드가 없을 때만. 두 장 이하일 때 “마지막 한 장!”을 외치세요. 안 외치고 한 장이 되면 지적당해 2장을 받아요. +2, +4는 겹쳐 쌓지 않아요.',
   onecard: '무늬나 숫자가 같으면 낼 수 있어요. 공격: 2(+2) A(+3) ♠A(+5) 흑백조커(+5) 컬러조커(+7). 같거나 더 센 공격 카드로 넘길 수 있어요. J 건너뛰기, Q 방향전환, K 한 번 더, 7 무늬 변경. 20장이 되면 파산.',
 };
 
-let room = null, selected = new Set(), raiseOpen = false, game = 'poker', seen = new Set(), lastTurn = false, resultSeen = '';
+let room = null, selected = new Set(), raiseOpen = false, game = 'poker', pokerKind = 'seven', discard = '', seen = new Set(), lastTurn = false, resultSeen = '';
 const store = (s, k, v) => { try { if (v === undefined) return window[s].getItem(k); window[s].setItem(k, v); } catch { return null; } };
-let muted = store('localStorage', 'muted') === '1';
+let muted = store('localStorage', 'muted') === '1', count = +store('localStorage', 'cr-size') || 2;
 let token = store('localStorage', 'cr-auth') || '', nick = '', authed = false;
 const SB = window.CARDROOM;
 let pendingCode = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
@@ -108,10 +113,10 @@ function onMessage(m) {
     const sig = JSON.stringify({ ...m, now: 0 });
     if (sig === lastRoom && room) return; // 바뀐 게 없으면 다시 그리지 않음
     lastRoom = sig;
-    if (!room || room.view?.over && !m.view?.over) { seen.clear(); selected.clear(); }
+    if (!room || room.view?.over && !m.view?.over) { seen.clear(); selected.clear(); prev = null; }
     room = m; if (!Tutorial.on) render();
   } else if (m.t === 'gone') { forget(); if (m.text) toast(m.text); home(); }
-  else if (m.t === 'error') { toast(m.text); if (!room) pendingCode = ''; }
+  else if (m.t === 'error') { toast(m.text); if (thrown && room?.view && !room.view.poker) generic(); if (!room) pendingCode = ''; }
 }
 let rt, rtBeat;
 function joinChannel(code) {
@@ -144,8 +149,9 @@ function card(c, cls = '', attr = '') {
 const fresh = key => { if (seen.has(key)) return ''; seen.add(key); return 'deal'; };
 
 /* ---------- 홈 ---------- */
+const sizeNow = () => game === 'blackjack' ? count : Math.max(2, count);
 function home() {
-  room = null;
+  room = null; prev = null; document.querySelectorAll('.flying').forEach(e => e.remove()); document.querySelector('.banner')?.remove();
   const account = token
     ? `<div class="box me-box"><div><b>${esc(nick || '접속 중…')}</b><div class="muted" id="rec">&nbsp;</div></div><button class="small" id="logout">로그아웃</button></div>`
     : `<div class="box"><input type="text" id="nick" maxlength="10" placeholder="닉네임" autocomplete="username"><input type="password" id="pin" inputmode="numeric" maxlength="12" placeholder="숫자 비밀번호 (4~12자리)" autocomplete="current-password">
@@ -154,20 +160,25 @@ function home() {
     <div class="brand"><h1>CardRoom</h1></div>
     ${account}
     <button class="rankbtn" id="rank">랭킹보드<span>승패 순위 보기</span></button>
-    <button class="hero ${game === 'poker' ? 'sel' : ''}" data-game="poker"><span class="fan">${card({ r: 'A', s: 'S' })}${card({ r: 'K', s: 'H' })}</span><h2>포커</h2><p>텍사스 홀덤 · 2~8명</p></button>
+    <button class="hero ${game === 'poker' ? 'sel' : ''}" data-game="poker"><span class="fan">${card({ r: 'A', s: 'S' })}${card({ r: 'K', s: 'H' })}</span><h2>포커</h2><p>${POKER_KINDS[pokerKind].join(' · ')}</p></button>
+    <div class="row">${Object.entries(POKER_KINDS).map(([k, v]) => `<button style="flex:1" class="${game === 'poker' && pokerKind === k ? 'sel' : ''}" data-kind="${k}">${v[0]}</button>`).join('')}</div>
     <div class="grid">${GAMES.slice(1).map(g => `<button class="tile ${game === g[0] ? 'sel' : ''}" data-game="${g[0]}"><b>${g[1]}</b><span>${g[2]}</span></button>`).join('')}</div>
+    <div class="muted">인원</div>${sizeRow(game === 'blackjack' ? [1, 2, 3, 4, 5] : [2, 3, 4, 5], sizeNow())}
     <div class="row"><button class="primary" style="flex:1" id="solo">AI와 바로 시작</button><button style="flex:1" id="make">친구 초대방</button></div>
     <div class="box"><div class="row"><input type="text" id="code" maxlength="5" placeholder="초대 코드 5자리" value="${esc(pendingCode)}" autocapitalize="characters"><button id="join">참가</button></div></div>
-    <div class="row"><button style="flex:1" id="tut">포커 튜토리얼</button><button style="flex:1" id="ranks">족보</button></div>
+    <div class="row"><button style="flex:1" id="tut">홀덤 튜토리얼</button><button style="flex:1" id="ranks">족보</button></div>
     <p class="muted" style="text-align:center">칩은 게임 점수일 뿐 현금 가치가 없어요.</p>
   </div></div>`;
   const need = fn => () => authed ? fn() : toast(token ? '접속 중이에요. 잠시만요' : '먼저 로그인해 주세요');
   $('#app').querySelectorAll('[data-game]').forEach(b => b.onclick = () => { game = b.dataset.game; const y = $('.scroll').scrollTop; const v = [$('#nick')?.value, $('#pin')?.value]; home(); if ($('#nick')) { $('#nick').value = v[0]; $('#pin').value = v[1]; } $('.scroll').scrollTop = y; });
-  $('#make').onclick = need(() => send({ t: 'create', game }));
-  $('#solo').onclick = need(() => { send({ t: 'create', game }); for (let i = 0; i < (game === 'poker' ? 3 : game === 'blackjack' ? 0 : 2); i++) send({ t: 'addBot' }); send({ t: 'start' }); });
+  const chosen = () => game === 'poker' ? pokerKind : game;
+  $('#app').querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { pokerKind = b.dataset.kind; $('[data-game=poker]').click(); });
+  $('#app').querySelectorAll('[data-size]').forEach(b => b.onclick = () => { count = +b.dataset.size; store('localStorage', 'cr-size', count); $(`[data-game=${game}]`).click(); });
+  $('#make').onclick = need(() => send({ t: 'create', game: chosen(), size: sizeNow() }));
+  $('#solo').onclick = need(() => { const k = sizeNow(); send({ t: 'create', game: chosen(), size: k }); for (let i = 1; i < k; i++) send({ t: 'addBot' }); send({ t: 'start' }); });
   $('#join').onclick = need(() => send({ t: 'join', code: $('#code').value }));
   $('#tut').onclick = () => Tutorial.start();
-  $('#ranks').onclick = () => Tutorial.ranks();
+  $('#ranks').onclick = () => Tutorial.ranks(pokerKind === 'seven' ? RULES.seven : '');
   $('#rank').onclick = () => ranking();
   if ($('#login')) { $('#login').onclick = () => signIn(false); $('#signup').onclick = () => signIn(true); $('#pin').onkeydown = e => { if (e.key === 'Enter') signIn(false); }; }
   if ($('#logout')) $('#logout').onclick = logout;
@@ -181,9 +192,10 @@ function lobby() {
   <div class="scroll"><div class="wrap">
     <div class="box"><div class="muted" style="text-align:center">초대 코드</div><div class="code">${room.code}</div><button id="invite">초대 링크 보내기</button></div>
     <div class="box">${room.players.map((p, i) => `<div class="plist"><span>${esc(p.name)} ${i === room.host ? '<span class="muted">방장</span>' : ''} ${p.online ? '' : '<span class="muted">(끊김)</span>'}${i !== room.host ? `<span class="rd ${p.ready ? 'on' : ''}">${p.ready ? '준비완료' : '대기'}</span>` : ''}</span>${host && i !== room.me ? `<button class="small" data-kick="${i}">빼기</button>` : ''}</div>`).join('')}
-      <div class="muted">${room.players.length} / ${room.max}명</div>
-      ${host ? `<button id="bot" ${room.players.length >= room.max ? 'disabled' : ''}>+ AI 추가</button>` : ''}</div>
-    ${host ? `<button class="primary" id="start" ${room.players.length < room.min || !room.allReady ? 'disabled' : ''}>${room.allReady ? '게임 시작' : '모두 준비하면 시작할 수 있어요'}</button>` : `<button class="${room.players[room.me].ready ? '' : 'primary'}" id="ready">${room.players[room.me].ready ? '준비 취소' : '준비완료'}</button>`}
+      <div class="muted">${room.players.length} / ${room.size}명</div>
+      ${host ? sizeRow([1, 2, 3, 4, 5].filter(k => k >= room.min && k >= room.players.filter(x => !x.bot).length), room.size) : ''}
+      ${host ? `<button id="bot" ${room.players.length >= room.size ? 'disabled' : ''}>+ AI 추가</button>` : ''}</div>
+    ${host ? `<button class="primary" id="start" ${room.players.length < room.size || !room.allReady ? 'disabled' : ''}>${room.players.length < room.size ? `${room.size - room.players.length}명 더 필요해요` : room.allReady ? '게임 시작' : '모두 준비하면 시작할 수 있어요'}</button>` : `<button class="${room.players[room.me].ready ? '' : 'primary'}" id="ready">${room.players[room.me].ready ? '준비 취소' : '준비완료'}</button>`}
     <p class="muted">${room.game === 'poker' ? '처음이라면 홈의 포커 튜토리얼을 해보세요. 시작 칩 1000, 블라인드는 8판마다 올라요.' : RULES[room.game]}</p>
   </div></div>`;
   $('#leave').onclick = () => send({ t: 'leave' });
@@ -194,6 +206,7 @@ function lobby() {
     catch (e) { if (e.name !== 'AbortError') modal(`<h3>초대 링크</h3><p style="user-select:text;-webkit-user-select:text;word-break:break-all">${esc(url)}</p>`); }
   };
   if (host) {
+    $('#app').querySelectorAll('[data-size]').forEach(b => b.onclick = () => send({ t: 'size', size: +b.dataset.size }));
     $('#bot').onclick = () => send({ t: 'addBot' });
     $('#start').onclick = () => send({ t: 'start' });
     $('#app').querySelectorAll('[data-kick]').forEach(b => b.onclick = () => send({ t: 'kick', seat: +b.dataset.kick }));
@@ -202,14 +215,14 @@ function lobby() {
 
 function header(sub) {
   return `<header><button class="small ghost" id="leave">←</button><div class="title">${esc(room.title)}<small>${sub}</small></div>
-  <button class="small ghost" id="help">${room.game === 'poker' ? '족보' : '규칙'}</button><button class="small ghost" id="snd" aria-label="소리">${muted ? '소리 끔' : '소리'}</button></header>`;
+  <button class="small ghost" id="help">${isPoker(room.game) ? '족보' : '규칙'}</button><button class="small ghost" id="snd" aria-label="소리">${muted ? '소리 끔' : '소리'}</button></header>`;
 }
 function bindHeader() {
   $('#leave').onclick = () => {
     if (Tutorial.on) return Tutorial.stop();
     modal(`<h3>게임에서 나갈까요?</h3><p class="muted">내 자리는 AI가 이어받아요.</p><button class="danger" id="yes">나가기</button>`, m => $('#yes', m).onclick = () => { m.hidden = true; send({ t: 'leave' }); });
   };
-  $('#help').onclick = () => room.game === 'poker' ? Tutorial.ranks() : modal(`<h3>${esc(room.title)} 규칙</h3><p>${RULES[room.game]}</p>`);
+  $('#help').onclick = () => isPoker(room.game) ? Tutorial.ranks(room.game === 'seven' ? RULES.seven : '') : modal(`<h3>${esc(room.title)} 규칙</h3><p>${RULES[room.game]}</p>`);
   $('#snd').onclick = () => { muted = !muted; store('localStorage', 'muted', muted ? '1' : '0'); render(); };
 }
 const overButtons = () => room.me === room.host
@@ -228,7 +241,7 @@ function poker() {
   const v = room.view, p = v.poker, n = room.players.length, res = p.result, L = p.legal;
   const tut = Tutorial.on;
   $('#app').innerHTML = `<div class="pkwrap" style="display:flex;flex-direction:column;height:100%;min-height:0">
-    ${header(tut ? '튜토리얼' : `#${p.handNo} · ${p.sb}/${p.bb}`)}
+    ${header(tut ? '튜토리얼' : p.seven ? `#${p.handNo} · 기본금 ${p.ante}` : `#${p.handNo} · ${p.sb}/${p.bb}`)}
     ${tut ? Tutorial.coach() : ''}
     <div class="stage pk"><div class="felt"></div></div><div class="bar"></div></div>`;
   // 하단 조작부
@@ -236,25 +249,30 @@ function poker() {
   let actions = '';
   if (v.over) actions = overButtons();
   else if (res) actions = `<button class="primary" id="next">다음 판</button>`;
-  else if (L) actions = `<button id="fold" class="danger">폴드</button><button id="call">${L.toCall ? `콜 ${L.toCall}` : '체크'}</button>${L.canRaise ? `<button id="raise" class="primary">${p.cur ? '레이즈' : '벳'}</button>` : ''}`;
+  else if (p.choose) actions = `<div class="pick"><span>${discard ? '공개할 카드를 고르세요' : '버릴 카드를 고르세요'}</span><div>${p.choose.map(c => card(c, c.id === discard ? 'faded' : '', `data-pick="${c.id}"`)).join('')}</div>${discard ? '<button class="small" id="unpick">다시 고르기</button>' : ''}</div>`;
+  else if (p.choosing) actions = `<span class="muted" style="align-self:center">다른 사람이 카드를 고르는 중…</span>`;
+  else if (L) actions = `<button id="fold" class="danger">${p.seven ? '다이' : '폴드'}</button><button id="call">${L.toCall ? `콜 ${L.toCall}` : '체크'}</button>${L.canRaise ? `<button id="raise" class="primary">${p.cur ? '레이즈' : '벳'}</button>` : ''}`;
   else actions = `<span class="muted" style="align-self:center">${me.out ? '관전 중' : me.folded ? '이번 판은 폴드했어요' : p.turn >= 0 ? esc(room.players[p.turn].name) + ' 차례…' : '…'}</span>`;
-  const amount = L ? Math.max(L.min, Math.min(L.max, room.raiseAmt || L.min)) : 0;
+  const key = L ? `${room.code}:${p.handNo}:${p.board.length}:${p.street ?? ''}:${p.cur}` : '';
+  if (key !== stake.key || !L?.canRaise) stake = { key, add: 0, chips: [] };
   $('.bar').innerHTML = `<div class="info"><span>${p.myHand ? `내 패 <b>${p.myHand}</b>` : ''}</span></div>
-    ${raiseOpen && L?.canRaise ? `<div class="raise"><div class="row"><button data-to="${L.min}">최소</button><button data-to="${p.cur + Math.round((p.pot + L.toCall) / 2)}">½ 팟</button><button data-to="${p.cur + p.pot + L.toCall}">팟</button><button data-to="${L.max}">올인</button></div>
-      <input type="range" id="range" min="${L.min}" max="${L.max}" value="${amount}" aria-label="금액"><button class="primary" id="confirm"></button></div>` : ''}
+    ${raiseOpen && L?.canRaise ? `<div class="raise"><p class="muted">칩을 테이블로 끌어다 놓으세요</p>
+      <div class="tray">${chipValues(p).map((v, k) => `<button class="pchip k${k}" data-chip="${v}">${v}</button>`).join('')}<button class="pchip allin" data-chip="all">올인</button></div>
+      <div class="row"><button id="clear">다시</button><button class="primary" id="confirm" style="flex:1"></button></div></div>` : ''}
     <div class="actions">${actions}</div>`;
+  if (!p.choose) discard = '';
+  document.querySelectorAll('[data-pick]').forEach(el => el.onclick = () => {
+    const id = el.dataset.pick;
+    if (!discard) { discard = id; return poker(); }
+    if (id === discard) { discard = ''; return poker(); }
+    act({ type: 'choose', discard, open: id }); discard = '';
+  });
+  if ($('#unpick')) $('#unpick').onclick = () => { discard = ''; poker(); };
   if ($('#fold')) $('#fold').onclick = () => L.toCall ? act({ type: 'fold' }) : modal(`<h3>체크할 수 있는데 폴드할까요?</h3><button class="danger" id="yes">폴드</button>`, m => $('#yes', m).onclick = () => { m.hidden = true; act({ type: 'fold' }); });
   if ($('#call')) $('#call').onclick = () => tut ? Tutorial.act('call') : act({ type: 'call' });
-  if ($('#raise')) $('#raise').onclick = () => { if (tut) return Tutorial.act('raise'); raiseOpen = !raiseOpen; room.raiseAmt = 0; poker(); };
+  if ($('#raise')) $('#raise').onclick = () => { if (tut) return Tutorial.act('raise'); raiseOpen = !raiseOpen; stake = { key, add: 0, chips: [] }; poker(); };
   if ($('#next')) $('#next').onclick = () => tut ? Tutorial.act('next') : act({ type: 'next' });
-  if ($('#range')) {
-    let val = amount;
-    const set = x => { val = Math.max(L.min, Math.min(L.max, Math.round(x))); room.raiseAmt = val; $('#range').value = val; $('#confirm').textContent = val === L.max ? `올인 ${val}` : `${val}(으)로 ${p.cur ? '레이즈' : '벳'}`; };
-    $('#range').oninput = e => set(+e.target.value);
-    document.querySelectorAll('[data-to]').forEach(b => b.onclick = () => set(+b.dataset.to));
-    $('#confirm').onclick = () => act({ type: 'raise', amount: val });
-    set(amount);
-  }
+  if ($('#confirm')) bindChips();
   if (tut) Tutorial.highlight();
   bindHeader(); bindOver();
   drawTable();
@@ -267,6 +285,11 @@ function drawTable() {
   stage.style.setProperty('--mcw', Math.max(40, Math.min(76, W * .16, H * .115)) + 'px');
   stage.style.setProperty('--ocw', Math.max(24, Math.min(46, W * .088, H * .1)) + 'px');
   const pos = TALL[n];
+  if (p.seven) {
+    stage.style.setProperty('--mcw', Math.max(34, Math.min(56, (W - 24) / 7 - 4, H * .11)) + 'px');
+    stage.style.setProperty('--ocw', Math.max(22, Math.min(34, W * .07, H * .08)) + 'px');
+  }
+  stage.classList.toggle('seven', !!p.seven);
   const win = new Set(res ? res.winners.map(w => w.i) : []);
   const glow = new Set(res?.bestCards || []);
   const cardCls = c => c.back || !glow.size ? '' : glow.has(c.id) ? 'glow' : 'faded';
@@ -275,7 +298,7 @@ function drawTable() {
     const k = (i - room.me + n) % n, [x, y] = pos[k];
     const tag = res && s.hand ? s.hand : s.out ? '탈락' : s.last;
     html += `<div class="seat ${k === 0 ? 'me' : ''} ${p.turn === i ? 'turn' : ''} ${s.folded || s.out ? 'dim' : ''} ${win.has(i) ? 'winner' : ''}" data-seat="${i}" style="left:${x}%;top:${y}%">
-      <div class="cards">${s.folded && i !== room.me ? '' : s.cards.map((c, j) => card(c, cardCls(c) + ' ' + fresh(`${p.handNo}:${i}:${j}:${c.id || 'b'}`))).join('')}</div>
+      <div class="cards">${s.folded && i !== room.me ? '' : s.cards.map((c, j) => card(c, cardCls(c) + (p.seven && k === 0 && c.up ? ' shown ' : ' ') + fresh(`${p.handNo}:${i}:${j}:${c.id || 'b'}`))).join('')}</div>
       <div class="plate"><b>${esc(room.players[i].name)}</b><span>${s.chips.toLocaleString()}</span>${p.dealer === i ? '<i class="dealer">D</i>' : ''}${tag ? `<em class="tag" style="font-style:normal">${esc(tag)}</em>` : ''}</div></div>`;
     if (s.bet) {
       // 내 베팅 칩은 내 카드 위쪽에
@@ -285,53 +308,271 @@ function drawTable() {
       html += `<div class="bet" style="left:${bx}%;top:${by}%"><i class="chip"></i>${s.bet}</div>`;
     }
   });
-  const slots = Array.from({ length: 5 }, (_, i) => { const c = p.board[i]; return c ? card(c, cardCls(c) + ' ' + fresh(`${p.handNo}:b:${c.id}`)) : '<div class="slot"></div>'; }).join('');
+  const slots = p.seven ? '' : Array.from({ length: 5 }, (_, i) => { const c = p.board[i]; return c ? card(c, cardCls(c) + ' ' + fresh(`${p.handNo}:b:${c.id}`)) : '<div class="slot"></div>'; }).join('');
   const winText = res ? res.winners.map(w => `${esc(room.players[w.i].name)} +${w.amt}${w.name ? `<br><small>${w.name}</small>` : ''}`).join('<br>') : '';
   const logLine = room.view.log.at(-1) || '';
   html += `<div class="center"><div class="pot">팟 ${p.pot.toLocaleString()}</div><div class="board">${slots}</div>
     ${room.view.over ? `<div class="win-note">${esc(room.players[room.view.over.winners[0]].name)} 최종 우승</div>` : res ? `<div class="win-note">${winText}</div>` : `<div class="note">${esc(logLine)}</div>`}</div>`;
+  html += pileHtml(p);
   stage.querySelectorAll(':scope>:not(.felt)').forEach(e => e.remove());
   stage.insertAdjacentHTML('beforeend', html);
+}
+
+/* ---------- 칩 끌어다 놓기 ---------- */
+let stake = { key: '', add: 0, chips: [] };
+const chipValues = p => { const u = p.sb || p.ante; return [u, u * 2, u * 5, u * 10]; };
+const chipClass = (p, v) => v === 'all' ? 'allin' : 'k' + Math.max(0, chipValues(p).indexOf(v));
+function pileHtml(p) {
+  if (!raiseOpen || !stake.chips.length) return '';
+  // 네 개씩 쌓아 올림
+  return `<div class="pile">${stake.chips.slice(-24).map((v, i, a) => `<i class="pchip ${chipClass(p, v)} ${i === a.length - 1 ? 'land' : ''}" style="left:${(i % 4) * 30 - 60}px;top:${-Math.floor(i / 4) * 6}px"></i>`).join('')}<b>+${stake.add}</b></div>`;
+}
+function stakeLabel() {
+  const p = room.view.poker, L = p.legal, b = $('#confirm'); if (!b || !L) return;
+  const to = p.cur + stake.add, short = to < L.min;
+  b.disabled = !stake.add || short;
+  b.textContent = !stake.add ? '칩을 놓아주세요' : short ? `${L.min - to} 더 놓아야 해요` : to >= L.max ? `올인 ${L.max}` : p.cur ? `${stake.add} 레이즈 (총 ${to})` : `${to} 벳`;
+}
+function shake(big) {
+  const el = $('.stage.pk'); if (!el) return;
+  el.classList.remove('shake', 'shake-big'); void el.offsetWidth; el.classList.add(big ? 'shake-big' : 'shake');
+  navigator.vibrate?.(big ? [60, 40, 140] : 25);
+}
+function addChip(v) {
+  const p = room.view.poker, L = p.legal; if (!L?.canRaise) return;
+  const room_ = L.max - p.cur - stake.add;
+  if (room_ <= 0) return;
+  const all = v === 'all' || v >= room_;
+  stake.add += all ? room_ : v;
+  if (v === 'all') stake.chips.push(...Array(8).fill('all')); else stake.chips.push(v);
+  sfx.chip(); if (all) { beep(110, .5, .12); beep(70, .6, .12, .08); }
+  drawTable(); stakeLabel(); shake(all);
+}
+function bindChips() {
+  $('#clear').onclick = () => { stake.add = 0; stake.chips = []; drawTable(); stakeLabel(); };
+  $('#confirm').onclick = () => { const p = room.view.poker; const to = Math.min(p.legal.max, p.cur + stake.add); shake(to === p.legal.max); act({ type: 'raise', amount: to }); stake = { key: '', add: 0, chips: [] }; drawTable(); };
+  document.querySelectorAll('[data-chip]').forEach(el => el.onpointerdown = e => {
+    e.preventDefault();
+    const v = el.dataset.chip === 'all' ? 'all' : +el.dataset.chip;
+    const fly = el.cloneNode(true); fly.classList.add('fly'); document.body.append(fly);
+    const x0 = e.clientX, y0 = e.clientY;
+    const move = ev => { fly.style.left = ev.clientX + 'px'; fly.style.top = ev.clientY + 'px'; $('.stage.pk')?.classList.toggle('drop', over(ev)); };
+    const over = ev => { const r = $('.stage.pk')?.getBoundingClientRect(); return !!r && ev.clientY < r.bottom && ev.clientY > r.top && ev.clientX > r.left && ev.clientX < r.right; };
+    const end = ev => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
+      fly.remove(); $('.stage.pk')?.classList.remove('drop');
+      // 끌어다 놓거나, 살짝 톡 눌러도 올라감
+      if (ev.type === 'pointerup' && (over(ev) || Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8)) addChip(v);
+    };
+    move(e); addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  });
+  stakeLabel();
+}
+
+/* ---------- 좋은 패 배너 ---------- */
+const BIG_HANDS = ['스트레이트', '백스트레이트', '마운틴', '플러시', '풀하우스', '포카드', '백스트레이트 플러시', '스트레이트 플러시', '로열 플러시'];
+function banner(name, who) {
+  document.querySelector('.banner')?.remove();
+  const el = document.createElement('div');
+  el.className = 'banner' + (/포카드|스트레이트 플러시|로열/.test(name) ? ' epic' : '');
+  el.innerHTML = `<div>${who ? `<small>${esc(who)}</small>` : ''}<b>${esc(name)}!</b></div>`;
+  document.body.append(el);
+  [523, 784, 1047, 1568].forEach((f, i) => beep(f, .35, .05, i * .07));
+  navigator.vibrate?.([30, 30, 90]);
+  setTimeout(() => el.remove(), 2400);
+}
+// 내 패는 완성되는 순간, 남의 패는 승부에서 이겼을 때
+function checkBanner(p) {
+  const res = p.result;
+  const w = res?.winners.find(x => BIG_HANDS.includes(x.name));
+  const name = w ? w.name : !res && BIG_HANDS.includes(p.myHand) ? p.myHand : '';
+  if (!name) return;
+  const i = w ? w.i : room.me, key = `hand:${room.code}:${p.handNo}:${i}:${name}`;
+  if (seen.has(key)) return;
+  seen.add(key);
+  banner(name, i === room.me ? '' : room.players[i].name);
 }
 
 /* ---------- 그 밖의 게임 ---------- */
 function generic() {
   const v = room.view, n = room.players.length;
-  const oldScroll = $('.hand')?.scrollLeft || 0;
   selected = new Set([...selected].filter(id => v.hand.some(c => c.id === id && c.playable !== false)));
   const order = Array.from({ length: n - 1 }, (_, k) => (room.me + 1 + k) % n);
   const seat = (i, mine) => { const s = v.seats[i]; return `<div class="seat ${v.turn.includes(i) ? 'turn' : ''} ${v.over?.winners.includes(i) ? 'winner' : ''}" data-seat="${i}">
     ${s.cards && !mine ? `<div class="cards">${s.cards.map(c => card(c)).join('')}</div>` : ''}<div class="plate"><b>${esc(room.players[i].name)}</b><span>${esc(s.info)}</span></div>${s.tag ? `<em class="tag" style="font-style:normal">${esc(s.tag)}</em>` : ''}</div>`; };
-  const bj = room.game === 'blackjack';
+  const bj = room.game === 'blackjack', wheelGame = !bj;
   const cw = Math.round(Math.max(40, Math.min(66, innerHeight * .085, $('#app').clientWidth * .14)));
   $('#app').style.setProperty('--cw', cw + 'px');
   $('#app').innerHTML = `${header('')}
-    <div class="table"><div class="opps">${order.map(i => seat(i)).join('')}</div>
+    <div class="table ${wheelGame ? 'wide' : ''}"><div class="opps">${order.map(i => seat(i)).join('')}</div>
       <div class="msg">${esc(v.message)} <span id="count" class="muted"></span></div>
-      <div class="piles">${v.table.map(t => `<div><div class="cards">${t.cards.map((c, j) => card(c, fresh(`t:${t.label}:${j}:${c.id || 'b'}`))).join('')}</div>${esc(t.label)}</div>`).join('')}</div>
+      ${wheelGame ? tableHtml(v) : `<div class="piles">${v.table.map(t => `<div><div class="cards">${t.cards.map((c, j) => card(c, fresh(`t:${t.label}:${j}:${c.id || 'b'}`))).join('')}</div>${esc(t.label)}</div>`).join('')}</div>`}
       <div class="log">${v.log.slice(-4).map(esc).join('<br>')}</div></div>
     <div class="bar"><div class="info"><span><b data-seat="${room.me}" style="position:relative">${esc(room.players[room.me].name)}</b> · ${esc(v.seats[room.me].info)} ${esc(bj ? v.handLabel : '')} ${esc(v.seats[room.me].tag && bj ? '· ' + v.seats[room.me].tag : '')}</span></div>
-      <div class="hand ${v.hand.length > 7 ? 'tight' : ''}">${v.hand.map(c => card(c, `${c.playable === false && v.select ? 'no' : ''} ${selected.has(c.id) ? 'up' : ''}`, `data-id="${c.id}"`)).join('')}</div>
+      ${wheelGame ? `<div class="wheel">${v.hand.map(c => card(c, `${!c.playable && v.select ? 'no' : ''} ${selected.has(c.id) ? 'up' : ''}`, `data-id="${c.id}"`)).join('')}</div>` : `<div class="hand ${v.hand.length > 7 ? 'tight' : ''}">${v.hand.map(c => card(c, `${c.playable === false && v.select ? 'no' : ''} ${selected.has(c.id) ? 'up' : ''}`, `data-id="${c.id}"`)).join('')}</div>`}
       <div class="actions">${v.over ? `<div class="msg" style="width:100%">${v.over.winners.length ? v.over.winners.map(i => esc(room.players[i].name)).join(', ') + ' 승리!' : '게임 종료'}</div>${overButtons()}`
-        : `${v.select ? `<button class="primary" id="play" ${selected.size ? '' : 'disabled'}>${esc(v.select.label)}</button>` : ''}${v.buttons.map((b, i) => `<button class="${b.style || ''}" data-btn="${i}">${esc(b.label)}</button>`).join('')}`}</div></div>`;
-  $('.hand').scrollLeft = oldScroll;
-  document.querySelectorAll('.hand .card').forEach(el => el.onclick = () => {
-    const c = v.hand.find(x => x.id === el.dataset.id);
-    if (!v.select) return;
-    if (!c.playable) return toast('지금은 낼 수 없어요');
-    if (selected.has(c.id)) selected.delete(c.id);
-    else { if (v.select.max === 1) selected.clear(); if (selected.size >= v.select.max) return toast(`최대 ${v.select.max}장`); selected.add(c.id); }
-    generic();
-  });
-  if ($('#play')) $('#play').onclick = () => {
-    const ids = [...selected], c = v.hand.find(x => x.id === ids[0]);
-    if (!c?.choose) return act({ type: 'play', cards: ids });
-    modal(`<h3>무엇으로 바꿀까요?</h3><div class="row">${c.choose.map(o => `<button style="flex:1;font-size:20px" class="${{ R: 'cR', Y: 'cY', G: 'cG', B: 'cB' }[o.value] && room.game === 'color' ? 'c' + o.value : ''}" data-v="${o.value}">${o.label}</button>`).join('')}</div>`,
-      m => m.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { m.hidden = true; act({ type: 'play', cards: ids, choice: b.dataset.v }); }));
-  };
+        : `${v.select && v.select.max > 1 ? `<button class="primary" id="play" ${selected.size ? '' : 'disabled'}>${esc(v.select.label)}</button>` : ''}${v.buttons.map((b, i) => `<button class="${b.style || ''}" data-btn="${i}">${esc(b.label)}</button>`).join('')}`}</div></div>`;
+  if ($('#play')) $('#play').onclick = () => throwCards([...selected]);
+  if (wheelGame) { bindWheel(v); tableMotion(v); }
   document.querySelectorAll('[data-btn]').forEach(b => b.onclick = () => act(v.buttons[+b.dataset.btn].action));
   bindHeader(); bindOver(); countdown();
 }
+
+/* ---------- 손패 휠 · 던지기 ---------- */
+const wheel = { pos: 0, id: '', v: 0, raf: 0, last: 0, turn: false };
+let thrown = false, prev = null;
+const hash = t => { let h = 7; for (const ch of String(t)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
+const mod = (a, n) => ((a % n) + n) % n;
+const tilt = (id, k = 1) => { const h = hash(id); return `--r:${(h % 37 - 18) * k}deg;--x:${(h >> 6) % 13 - 6}px;--y:${(h >> 10) % 11 - 5}px`; };
+function tableHtml(v) {
+  const accent = v.accent ? `a${v.accent}` : '';
+  const deck = v.deckCount === undefined ? '' : `<div><button class="deck" id="deck" aria-label="뽑기">${Array.from({ length: Math.max(1, Math.min(9, Math.ceil(v.deckCount / 5))) }, (_, i) => `<div class="card back" style="transform:translate(${-i * .7}px,${-i * 2}px)"></div>`).join('')}</button><small>남은 카드 ${v.deckCount}</small></div>`;
+  const cards = v.pile || Array.from({ length: Math.min(16, v.pileCount) }, (_, i) => ({ back: 1, id: `d${v.pileCount - Math.min(16, v.pileCount) + i}` }));
+  const under = Math.min(6, Math.floor((v.pileCount - cards.length) / 6) + 1);
+  const pile = `<div><div class="heap ${accent}" style="--h:${under}">${cards.map((c, i) => card(c, i === cards.length - 1 ? 'top' : '', `style="${tilt(c.id)}"`)).join('')}</div><small>${v.pile ? '낸 카드' : '더미'} ${v.pileCount}</small></div>`;
+  const reveal = v.reveal ? `<div class="reveal ${v.reveal.lie ? 'lie' : ''}"><div class="cards">${v.reveal.cards.map((c, j) => card(c, fresh(`rv:${v.pileCount}:${j}:${c.id}:${v.turn}`))).join('')}</div><small>${v.reveal.lie ? '거짓말 적발!' : '진짜였어요'}</small></div>` : '';
+  return `<div class="cloth">${deck}${pile}${reveal}</div>`;
+}
+function wheelGeo() {
+  const w = $('.wheel'), n = w ? w.children.length : 0;
+  const step = n > 12 ? 8.5 : 10.5, R = Math.max(380, w ? w.clientWidth * 1.05 : 400);
+  return { w, n, step, R, wrap: n >= 7, px: R * step * Math.PI / 180 };
+}
+function layWheel() {
+  const { w, n, step, R, wrap } = wheelGeo(); if (!n) return;
+  wheel.pos = wrap ? mod(wheel.pos, n) : Math.max(-.4, Math.min(n - .6, wheel.pos));
+  const idx = mod(Math.round(wheel.pos), n), h = w.firstElementChild.offsetHeight;
+  [...w.children].forEach((el, j) => {
+    let d = j - wheel.pos;
+    if (wrap) d = mod(d + n / 2, n) - n / 2;
+    const a = Math.abs(d), near = Math.max(0, 1 - a);
+    el.style.transformOrigin = `50% ${R}px`;
+    const grow = near * .38;
+    // 회전축이 아래 멀리 있으므로 확대로 밀려 올라간 만큼 되돌림
+    el.style.transform = `translateX(-50%) rotate(${d * step}deg) translateY(${grow * (R - h / 2) - near * 10 - (el.classList.contains('up') ? 18 : 0)}px) scale(${1 + grow})`;
+    el.style.zIndex = 100 - Math.round(a * 4);
+    el.style.opacity = wrap ? Math.max(0, Math.min(1, (n / 2 - a) * 1.6)) : 1;
+    el.classList.toggle('focus', j === idx);
+  });
+  if (idx !== wheel.last) { wheel.last = idx; beep(1700, .018, .03); if (wheel.moving) navigator.vibrate?.(6); }
+  wheel.id = w.children[idx].dataset.id;
+}
+function spinTo(target) {
+  cancelAnimationFrame(wheel.raf);
+  const { n, wrap } = wheelGeo(); if (!n) return;
+  if (!wrap) target = Math.max(0, Math.min(n - 1, target));
+  const from = wheel.pos, dist = target - from, dur = Math.min(900, 200 + Math.abs(dist) * 90), t0 = performance.now();
+  wheel.moving = true;
+  const f = t => {
+    const k = Math.min(1, Math.max(0, (t - t0) / dur)), e = 1 - (1 - k) ** 3;
+    wheel.pos = from + dist * e; layWheel();
+    if (k < 1) wheel.raf = requestAnimationFrame(f); else wheel.moving = false;
+  };
+  wheel.raf = requestAnimationFrame(f);
+}
+// 가까운 방향으로 돌아서 j번 카드를 가운데로
+function spinToCard(j) { const { n, wrap } = wheelGeo(); let d = j - wheel.pos; if (wrap) d = mod(d + n / 2, n) - n / 2; spinTo(wheel.pos + d); }
+function bindWheel(v) {
+  thrown = false; document.querySelectorAll('.flying').forEach(e => e.remove());
+  const w = $('.wheel'), n = v.hand.length;
+  cancelAnimationFrame(wheel.raf); wheel.moving = false;
+  if (n) {
+    const old = prev?.hand || [], added = v.hand.filter(c => !old.includes(c.id));
+    const at = v.hand.findIndex(c => c.id === wheel.id);
+    if (!prev) wheel.pos = Math.floor((n - 1) / 2);
+    else if (at >= 0) wheel.pos = at; else wheel.pos = Math.min(n - 1, Math.max(0, Math.round(wheel.pos)));
+    wheel.last = mod(Math.round(wheel.pos), n);
+    layWheel();
+    const myTurn = !!v.select, focus = v.hand[wheel.last];
+    if (prev && added.length && added.length < 8) { spinToCard(v.hand.indexOf(added.at(-1))); added.forEach((c, i) => fly('#deck', `.wheel [data-id="${CSS.escape(c.id)}"]`, { back: 1 }, i * 70)); }
+    else if (myTurn && !wheel.turn && !focus.playable) { const j = v.hand.findIndex(c => c.playable); if (j >= 0) spinToCard(j); }
+    wheel.turn = myTurn;
+  }
+  w.onpointerdown = e => {
+    if (!n || thrown) return;
+    cancelAnimationFrame(wheel.raf); wheel.moving = true;
+    const { px } = wheelGeo(), x0 = e.clientX, y0 = e.clientY, p0 = wheel.pos; let lx = x0, lt = e.timeStamp, vel = 0, moved = false;
+    const move = ev => {
+      if (Math.abs(ev.clientX - x0) > 7) moved = true;
+      const dt = Math.max(1, ev.timeStamp - lt); vel = vel * .6 + (ev.clientX - lx) / dt * .4; lx = ev.clientX; lt = ev.timeStamp;
+      if (moved) { let q = p0 - (ev.clientX - x0) / px; wheel.pos = q; layWheel(); }
+    };
+    const end = ev => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
+      if (moved) { const kick = ev.timeStamp - lt > 80 ? 0 : -vel * 190 / px; return spinTo(Math.round(wheel.pos + kick)); }
+      spinTo(Math.round(wheel.pos));
+      if (ev.type !== 'pointerup') return;
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.wheel .card'); if (!el) return;
+      if (y0 - ev.clientY > 200) return;
+      el.classList.contains('focus') ? tapCard(el.dataset.id) : spinToCard([...$('.wheel').children].indexOf(el));
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  };
+  const draw = v.buttons.find(b => b.action.type === 'draw');
+  if ($('#deck')) { $('#deck').disabled = !draw; if (draw) $('#deck').onclick = () => act(draw.action); }
+}
+function tapCard(id) {
+  const v = room.view, c = v.hand.find(x => x.id === id);
+  if (!v.select) return toast('내 차례가 아니에요');
+  if (!c?.playable) { beep(140, .12, .06); $('.wheel .focus')?.animate([{ translate: '0' }, { translate: '-7px' }, { translate: '7px' }, { translate: '0' }], 200); return toast('지금은 낼 수 없어요'); }
+  if (v.select.max === 1) return throwCards([id]);
+  if (selected.has(id)) selected.delete(id);
+  else { if (selected.size >= v.select.max) return toast(`최대 ${v.select.max}장`); selected.add(id); }
+  beep(900, .04, .04);
+  document.querySelector(`.wheel [data-id="${CSS.escape(id)}"]`).classList.toggle('up', selected.has(id)); layWheel();
+  $('#play').disabled = !selected.size;
+}
+function throwCards(ids) {
+  if (thrown || !ids.length) return;
+  const c = room.view.hand.find(x => x.id === ids[0]);
+  const go = choice => {
+    if (thrown) return;
+    thrown = true;
+    ids.forEach((id, i) => {
+      const sel = `.wheel [data-id="${CSS.escape(id)}"]`, card_ = room.view.hand.find(x => x.id === id);
+      fly(sel, '.heap', room.view.select.max > 1 ? { back: 1, id } : card_, i * 80, true);
+      const el = document.querySelector(sel); if (el) el.style.visibility = 'hidden';
+    });
+    navigator.vibrate?.(18);
+    setTimeout(() => { beep(170, .1, .12); act({ type: 'play', cards: ids, choice }); }, 330 + (ids.length - 1) * 80);
+  };
+  if (!c?.choose) return go();
+  modal(`<h3>무엇으로 바꿀까요?</h3><div class="row">${c.choose.map(o => `<button style="flex:1;font-size:20px" class="${room.game === 'color' ? 'c' + o.value : ''}" data-v="${o.value}">${o.label}</button>`).join('')}</div>`,
+    m => m.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { m.hidden = true; go(b.dataset.v); }));
+}
+// 카드 한 장을 from에서 to로 날림. stay면 다음 화면이 올 때까지 더미 위에 남겨둠
+function fly(from, to, c, delay = 0, stay = false) {
+  const a = document.querySelector(from)?.getBoundingClientRect(), b = document.querySelector(to)?.getBoundingClientRect();
+  if (!a || !b || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  const box = document.createElement('div'); box.innerHTML = card(c, 'flying'); const el = box.firstElementChild;
+  const size = stay ? parseFloat(getComputedStyle($('.heap')).width) : 46;
+  el.style.setProperty('--cw', size + 'px'); document.body.append(el);
+  const at = r => [r.left + r.width / 2, r.top + r.height / 2], [ax, ay] = at(a), [bx, by] = at(b);
+  const h = hash(c.id || delay), end = stay ? h % 37 - 18 : 0, tr = (x, y, r, k) => `translate(${x}px,${y}px) translate(-50%,-50%) rotate(${r}deg) scale(${k})`;
+  const an = el.animate([
+    { transform: tr(ax, ay, 0, stay ? 1.05 : 1), offset: 0 },
+    { transform: tr((ax + bx) / 2 + (stay ? 26 : 0), Math.min(ay, by) + Math.abs(ay - by) * .3 - 30, end * .4 - (stay ? 200 : 0), stay ? 1.35 : 1.1), offset: .5 },
+    { transform: tr(bx, by, end - (stay ? 360 : 0), stay ? 1 : .8), offset: 1 },
+  ], { duration: 360, delay, easing: 'cubic-bezier(.3,.1,.3,1)', fill: 'both' });
+  an.onfinish = () => { if (!stay) el.remove(); };
+  setTimeout(() => el.remove(), 5000);
+}
+// 다른 사람이 내거나 뽑은 카드가 자리에서 움직이도록
+function tableMotion(v) {
+  const cur = { hand: v.hand.map(c => c.id), top: v.pile?.at(-1)?.id, pile: v.pileCount, turn: v.turn[0], n: v.seats.map(s => parseInt(s.info) || 0), key: room.code };
+  const old = prev; prev = cur;
+  if (!old || old.key !== cur.key) return;
+  const played = cur.top !== old.top || (!v.pile && cur.pile > old.pile);
+  const who = cur.n.findIndex((k, i) => i !== room.me && k < old.n[i]);
+  const topEl = $('.heap .top');
+  if (played && who >= 0 && topEl) {
+    const s = document.querySelector(`.opps [data-seat="${who}"]`)?.getBoundingClientRect(), t = $('.heap').getBoundingClientRect();
+    if (s) topEl.animate([{ translate: `${s.left + s.width / 2 - t.left - t.width / 2}px ${s.top + s.height / 2 - t.top - t.height / 2}px`, scale: .5, rotate: '-240deg' }, { scale: 1.3, offset: .65 }, { translate: '0 0', scale: 1, rotate: '0deg' }], { duration: 420, easing: 'cubic-bezier(.2,.7,.3,1)' });
+    setTimeout(() => beep(170, .1, .1), 360);
+  }
+  if ($('#deck')) cur.n.forEach((k, i) => { if (i !== room.me) for (let j = 0; j < Math.min(5, k - old.n[i]); j++) fly('#deck', `.opps [data-seat="${i}"]`, { back: 1 }, j * 80); });
+}
+
 let skew = 0, countT;
 function countdown() {
   clearInterval(countT);
@@ -343,7 +584,7 @@ function countdown() {
 
 function render() {
   if (!room) return home();
-  if (!room.started) { seen.clear(); return lobby(); }
+  if (!room.started) { seen.clear(); prev = null; return lobby(); }
   const v = room.view, p = v.poker;
   const myTurn = p ? !!p.legal : !!(v.select || (v.buttons.length && v.turn.includes(room.me)));
   const resKey = p?.result ? `${room.code}:${p.handNo}` : v.over ? `${room.code}:over` : '';
@@ -351,7 +592,9 @@ function render() {
   else if (myTurn && !lastTurn) { sfx.turn(); navigator.vibrate?.(60); }
   else sfx[p ? 'chip' : 'deal']();
   resultSeen = resKey; lastTurn = myTurn;
-  if (p) { if (!p.legal) raiseOpen = false; poker(); } else generic();
+  const moves = p ? p.seats.map((x, i) => i !== room.me && /레이즈|올인|벳/.test(x.last) ? `${room.code}:${p.handNo}:${p.street ?? p.board.length}:${i}:${x.bet}:${x.last}` : '').filter(Boolean) : [];
+  const hit = moves.filter(k => !seen.has(k)); hit.forEach(k => seen.add(k));
+  if (p) { if (!p.legal) raiseOpen = false; poker(); if (hit.length && !resKey) shake(hit.some(k => k.endsWith('올인'))); checkBanner(p); } else generic();
 }
 addEventListener('resize', () => { if (room?.started) room.view.poker ? drawTable() : generic(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

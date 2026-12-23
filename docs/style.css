@@ -86,9 +86,22 @@ header .title small{color:var(--dim);font-family:system-ui;font-weight:400;margi
 .bar{padding:8px 10px 10px;display:flex;flex-direction:column;gap:8px;max-width:640px;width:100%;margin:0 auto}
 .actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;min-height:52px}
 .actions button{flex:1;min-width:92px;max-width:200px;min-height:52px}
-.raise{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px}
-.raise input{width:100%;accent-color:var(--gold);height:32px}
-.raise .row button{flex:1;padding:4px;font-size:13px}
+.raise{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 10px 10px;display:flex;flex-direction:column;gap:8px;text-align:center}
+.tray{display:flex;justify-content:space-between;gap:6px}
+.pchip{width:54px;height:54px;min-height:0;flex:none;padding:0;border-radius:50%;border:5px dashed #fff;background:#c8453c;color:#fff;font:800 13px/1 system-ui;box-shadow:0 0 0 2px #0006,0 5px 0 #0007;touch-action:none;display:inline-flex;align-items:center;justify-content:center}
+.pchip.k1{background:#2f67b1}.pchip.k2{background:#2f8a57}.pchip.k3{background:#1d1d1d}
+.pchip.allin{background:linear-gradient(#e6c381,#b88d43);color:#241a08}
+.pchip.fly{position:fixed;transform:translate(-50%,-70%) scale(1.25);z-index:35;pointer-events:none;box-shadow:0 18px 24px #000a}
+.stage.drop .felt{box-shadow:0 0 0 3px var(--gold),0 0 30px var(--gold),inset 0 0 40px #0008}
+.pile{position:absolute;left:50%;top:64%;z-index:6;pointer-events:none}
+.pile .pchip{position:absolute;width:28px;height:28px;border-width:3px;box-shadow:0 3px 0 #0009}
+.pile .pchip.land{animation:land .28s cubic-bezier(.3,1.6,.5,1)}
+.pile b{position:absolute;left:68px;top:2px;background:#000d;color:var(--gold);border-radius:999px;padding:0 10px;font-size:15px;white-space:nowrap}
+.shake{animation:shake .22s}.shake-big{animation:shakebig .55s}
+@keyframes land{from{transform:translateY(-70px) scale(1.7);opacity:.4}}
+@keyframes shake{30%{translate:-3px 2px}65%{translate:3px -1px}}
+@keyframes shakebig{15%{translate:-9px 4px}30%{translate:8px -5px}45%{translate:-7px -3px}60%{translate:6px 4px}80%{translate:-3px 1px}}
+.sizes button{flex:1;padding:6px 2px;font-size:13px}
 .info{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:13px;color:var(--dim);min-height:34px}
 .info b{color:var(--ink)}
 
@@ -114,6 +127,7 @@ header .title small{color:var(--dim);font-family:system-ui;font-weight:400;margi
 #modal[hidden]{display:none}
 .sheet{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:18px;width:100%;max-width:440px;max-height:86vh;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
 .rank{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding:6px 0}
+.rank.now{background:#d9b26a22;box-shadow:0 0 0 1px var(--gold);border-radius:8px;padding:6px 8px}
 .rank .cards{display:flex;gap:2px;--cw:28px}
 .rank .card .big{display:none}
 .rank div:last-child{flex:1;font-size:13px}
@@ -126,6 +140,51 @@ header .title small{color:var(--dim);font-family:system-ui;font-weight:400;margi
 @keyframes pulse{0%,100%{box-shadow:0 0 0 0 #d9b26a99}50%{box-shadow:0 0 0 7px #d9b26a00}}
 @keyframes deal{from{opacity:0;transform:translateY(-40px) rotate(-12deg) scale(.6)}}
 @keyframes chip{from{opacity:0;scale:.4}}
+/* 세븐 포커 */
+.seven .seat:not(.me) .cards .card+.card{margin-left:calc(var(--cw)*-.6)}
+.card.shown{box-shadow:0 3px 0 var(--gold)}
+.pick{width:100%;display:flex;flex-direction:column;align-items:center;gap:6px}
+.pick>div{display:flex;gap:10px;--cw:58px}
+.pick .card{cursor:pointer}
+
+/* 손패 휠과 더미 */
+.table.wide{justify-content:space-between;overflow:hidden}
+.cloth{flex:1;min-height:190px;width:100%;display:flex;align-items:center;justify-content:center;gap:34px;flex-wrap:wrap;background:radial-gradient(ellipse at 50% 40%,var(--felt),var(--felt2) 85%);border:8px solid #3a2718;border-radius:30px;box-shadow:0 0 0 2px #6d4d2c,inset 0 0 40px #0008;--cw:min(108px,25vw,13vh)}
+.cloth>div{display:flex;flex-direction:column;align-items:center;gap:16px}
+.cloth small{font-size:12px;color:#cfe3d8}
+.deck,.heap{position:relative;width:var(--cw);height:calc(var(--cw)*1.42);min-height:0;padding:0;border:0;background:none}
+.deck{width:calc(var(--cw)*.82);height:calc(var(--cw)*1.16)}
+.deck .card{position:absolute;left:0;top:0;--cw:inherit;width:100%;height:100%;box-shadow:0 1px 2px #0009}
+.deck:disabled{opacity:1}
+.deck:not(:disabled) .card:last-child{box-shadow:0 0 0 2px var(--gold),0 0 14px #d9b26a88}
+.heap::before{content:"";position:absolute;inset:0;border-radius:calc(var(--cw)*.12);background:#e9e1cd;box-shadow:0 calc(var(--h)*1px) 0 #b9b09a,0 calc(var(--h)*2px) 0 #e9e1cd,0 calc(var(--h)*3px) 0 #a79e88,0 calc(var(--h)*3px + 8px) 18px #000a;transform:rotate(3deg)}
+.heap:not(:has(.card))::before{background:none;border:1px dashed #ffffff40;box-shadow:none}
+.heap .card{position:absolute;left:0;top:0;transform:translate(var(--x),var(--y)) rotate(var(--r))}
+.heap .top{box-shadow:0 8px 18px #000b}
+.heap::after{content:"";position:absolute;inset:-26px;border-radius:50%;z-index:-1}
+.heap{z-index:1}
+.heap.aR::after{background:radial-gradient(#c6423acc,transparent 70%)}.heap.aY::after{background:radial-gradient(#d29a17cc,transparent 70%)}.heap.aG::after{background:radial-gradient(#45c47dcc,transparent 70%)}.heap.aB::after{background:radial-gradient(#2f67b1ee,transparent 70%)}
+.reveal .cards{display:flex;gap:4px;--cw:44px}
+.reveal.lie small{color:#ff9d94;font-weight:800}
+.wheel{position:relative;height:calc(var(--cw)*2.75);margin:0 -10px;overflow:hidden;touch-action:none;cursor:grab;mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent)}
+.wheel .card{position:absolute;left:50%;top:calc(var(--cw)*.62);will-change:transform}
+.wheel .card.no{filter:brightness(.55)}
+.wheel .card.focus{box-shadow:0 0 0 2px #fff8,0 10px 22px #000c}
+.wheel .card.focus:not(.no){box-shadow:0 0 0 2px var(--gold),0 0 24px #d9b26acc,0 10px 22px #000c}
+.wheel .card.up{box-shadow:0 0 0 3px var(--gold),0 0 18px var(--gold)}
+.flying{position:fixed!important;left:0;top:0;z-index:25;pointer-events:none;box-shadow:0 16px 26px #000b}
+
+/* 좋은 패 배너 */
+.banner{position:fixed;left:0;right:0;top:36%;z-index:32;pointer-events:none;display:flex;justify-content:center;overflow:hidden;animation:sweep 2.4s cubic-bezier(.2,.8,.2,1) both}
+.banner>div{position:relative;width:100%;max-width:480px;text-align:center;padding:14px 0 16px;overflow:hidden;background:linear-gradient(90deg,transparent,#1c1305ee 16%,#3a2a0af2 50%,#1c1305ee 84%,transparent);border-block:2px solid #e9cc93;box-shadow:0 0 34px #d9b26a88}
+.banner b{display:block;font:800 40px/1.2 var(--serif);white-space:nowrap;background:linear-gradient(#fff6d8,#f0c86a 45%,#a9781f 55%,#ffe29a);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 3px 0 #000a)}
+.banner small{display:block;color:#f1ead9;font-size:13px}
+.banner>div::after{content:"";position:absolute;top:0;bottom:0;width:70px;background:linear-gradient(90deg,transparent,#fff8,transparent);transform:skewX(-20deg);animation:shine 1.1s .35s ease-in-out both}
+.banner.epic b{font-size:44px}
+.banner.epic>div{box-shadow:0 0 60px #ffd77acc,inset 0 0 30px #d9b26a66}
+@keyframes sweep{0%{opacity:0;transform:translateX(-100%)}18%,82%{opacity:1;transform:none}100%{opacity:0;transform:translateX(100%)}}
+@keyframes shine{from{left:-20%}to{left:120%}}
+
 /* 계정·랭킹 */
 .me-box{flex-direction:row;align-items:center;justify-content:space-between}
 .rankbtn{display:flex;justify-content:space-between;align-items:center;border-color:var(--gold);color:var(--gold)}
