@@ -4,7 +4,7 @@ with sync_playwright() as p:
     b=p.chromium.launch()
     def page():
         g=b.new_context(viewport={'width':390,'height':780},is_mobile=True,has_touch=True).new_page(); g.on('pageerror',lambda e:errs.append(str(e))); g.goto(U); g.wait_for_selector('#tut'); return g
-    def auth(g,n,btn): g.fill('#nick',n); g.fill('#pin','2468'); g.click(btn); g.wait_for_selector('#logout')
+    def auth(g,n,btn): g.fill('#nick',n); g.tap('#pin'); g.keyboard.type('2468'); assert g.input_value('#pin')=='2468'; g.click(btn); g.wait_for_selector('#logout')
     a=page(); auth(a,'지수','#signup'); f=page(); auth(f,'태현','#signup'); print('signup ok')
     a.click('#make'); a.wait_for_selector('.code'); code=a.inner_text('.code')
     f.goto(U+'?room='+code); f.wait_for_selector('#ready')

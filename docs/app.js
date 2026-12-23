@@ -169,7 +169,7 @@ function home() {
   $('#tut').onclick = () => Tutorial.start();
   $('#ranks').onclick = () => Tutorial.ranks();
   $('#rank').onclick = () => ranking();
-  if ($('#login')) { $('#login').onclick = () => signIn(false); $('#signup').onclick = () => signIn(true); $('#pin').onkeydown = e => e.key === 'Enter' && signIn(false); }
+  if ($('#login')) { $('#login').onclick = () => signIn(false); $('#signup').onclick = () => signIn(true); $('#pin').onkeydown = e => { if (e.key === 'Enter') signIn(false); }; }
   if ($('#logout')) $('#logout').onclick = logout;
   if (nick) myRecord();
 }
