@@ -202,3 +202,5 @@ header .title small{color:var(--dim);font-family:system-ui;font-weight:400;margi
 /* 키보드가 열려 화면이 낮아질 때는 띄우지 않음 */
 @media (orientation:landscape) and (max-height:520px) and (pointer:coarse){body:not(:has(input:focus)) #rotate{display:flex}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+
+.msg small{display:block;color:var(--dim);font-weight:400;font-size:13px}

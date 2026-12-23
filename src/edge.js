@@ -10,6 +10,26 @@ const sizeOf = (G, n) => Math.max(G.min, Math.min(G.max, Math.floor(Number(n)) |
 const GAMES = { poker, seven, blackjack, doubt, color, onecard };
 const isPoker = g => g === 'poker' || g === 'seven'; // 전적은 '포커'로 합산
 
+// 판 수: 칩 게임(포커·블랙잭)은 정한 판까지 치고 칩이 가장 많은 사람, 나머지는 이긴 판이 가장 많은 사람이 우승. 0 = 무제한
+const isChips = g => isPoker(g) || g === 'blackjack';
+const ROUNDS = { chips: [5, 10, 20, 0], games: [1, 3, 5, 10] };
+const roundsOf = (g, n) => { const l = isChips(g) ? ROUNDS.chips : ROUNDS.games; return l.includes(n) ? n : isChips(g) ? 0 : 1; };
+const best = a => a.map((_, i) => i).filter(i => a[i] === Math.max(...a));
+function finished(d) {
+  const s = d.state; if (!s) return false;
+  const n = roundsOf(d.game, d.rounds);
+  if (isPoker(d.game)) return !!s.over || (!!n && !!s.result && s.handNo >= n);
+  if (d.game === 'blackjack') return !!s.over || (!!n && s.phase === 'done' && s.round >= n);
+  return !!s.over && (d.played || 0) >= n;
+}
+// 끝난 게임을 승수에 한 번만 반영
+function tally(d) {
+  const s = d.state;
+  if (!s || isChips(d.game) || !s.over || d.tallied) return;
+  d.tallied = true; d.played = (d.played || 0) + 1;
+  for (const i of s.over.winners) d.wins[i] = (d.wins[i] || 0) + 1;
+}
+
 const OFFLINE_MS = 15000, AWAY_DELAY = 5000;
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const rand = n => Math.floor(Math.random() * n);
@@ -34,9 +54,18 @@ export function createHandler({ url, key, botDelay = 1100 }) {
     const G = GAMES[d.game], names = labels(d, me);
     const fill = t => String(t || '').replace(/\{(\d+)\}/g, (_, j) => names[+j] || '?').replace(/^나 차례/, '내 차례');
     let view = null;
-    if (d.state) { view = G.view(d.state, me); view.message = fill(view.message); view.log = view.log.slice(-12).map(fill); }
+    let series = null;
+    if (d.state) {
+      view = G.view(d.state, me); view.message = fill(view.message); view.log = view.log.slice(-12).map(fill);
+      const total = roundsOf(d.game, d.rounds), end = finished(d), chips = isChips(d.game);
+      const score = chips ? d.state.p.map(p => p.chips) : d.seats.map((_, i) => d.wins?.[i] || 0);
+      series = { total, no: chips ? (d.state.handNo || d.state.round) : Math.min(total, (d.played || 0) + (d.state.over ? 0 : 1)), end, score: chips ? null : score };
+      // 마지막 판까지 끝나면 최종 결과, 아니면 다음 판으로
+      if (end && (total > 1 || chips)) view.over = { winners: best(score), final: true };
+      if (end) view.buttons = [];
+    }
     return {
-      t: 'room', code, game: d.game, title: G.title, min: G.min, max: G.max, size: sizeOf(G, d.size), me, host: d.host, started: !!d.state, now,
+      t: 'room', code, game: d.game, title: G.title, min: G.min, max: G.max, size: sizeOf(G, d.size), rounds: roundsOf(d.game, d.rounds), series, me, host: d.host, started: !!d.state, now,
       players: d.seats.map((s, j) => ({ name: names[j], bot: !!s.bot, online: !!s.bot || online(s, now), ready: !!s.bot || !!s.ready })),
       allReady: guestsReady(d, now), view,
     };
@@ -75,7 +104,7 @@ export function createHandler({ url, key, botDelay = 1100 }) {
   // 시간이 된 일 하나를 처리. 바뀌었으면 true
   function tick(d, now) {
     const G = GAMES[d.game], s = d.state;
-    if (!s) return false;
+    if (!s || finished(d)) return false;
     const dl = G.timer ? G.timer(s) : 0;
     if (dl && dl <= now) { G.timeout(s); d.botAt = null; return true; }
     if (s.catchable >= 0 && d.catchAt && d.catchAt <= now) {
@@ -141,7 +170,7 @@ export function createHandler({ url, key, botDelay = 1100 }) {
       for (let k = 0; k < 5; k++) {
         const c = Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[rand(32)]).join('');
         const now = Date.now();
-        const d = { game: m.game, size: sizeOf(GAMES[m.game], m.size), host: 0, state: null, seats: [{ uid, nick: user.nickname, ready: false, seen: now }] };
+        const d = { game: m.game, size: sizeOf(GAMES[m.game], m.size), rounds: roundsOf(m.game, m.rounds), host: 0, state: null, seats: [{ uid, nick: user.nickname, ready: false, seen: now }] };
         if (await rpc('cardroom_room_save', { p_code: c, p_data: d, p_version: 0 })) return { msgs: [{ t: 'joined', code: c }, roomMessage(c, d, 0, now)], wait: 3000 };
       }
       return fail('방을 만들지 못했어요');
@@ -173,22 +202,28 @@ export function createHandler({ url, key, botDelay = 1100 }) {
           d.size = Math.max(d.size, d.seats.length);
         }
       }
-      else if (m.t === 'ready') { if (!host && (!d.state || d.state.over)) seat.ready = !!m.on; }
+      else if (m.t === 'rounds') { if (host && !d.state) d.rounds = roundsOf(d.game, m.rounds); }
+      else if (m.t === 'ready') { if (!host && (!d.state || finished(d))) seat.ready = !!m.on; }
+      else if (m.t === 'nextGame') {
+        // 여러 판 승부 중간: 준비 절차 없이 누구나 다음 판으로
+        if (d.state?.over && !isChips(d.game) && !finished(d)) { d.state = G.create(d.seats.length); d.recKey = d.botAt = d.catchAt = null; d.tallied = false; tick(d, now); }
+      }
       else if (m.t === 'kick') { if (host && !d.state && d.seats[m.seat] && m.seat !== i) removeSeat(d, m.seat); }
       else if (m.t === 'start') {
-        if (host && (!d.state || d.state.over)) {
+        if (host && (!d.state || finished(d))) {
           if (d.seats.length < (d.state ? G.min : sizeOf(G, d.size))) error = `${sizeOf(G, d.size)}명이 모여야 해요. AI를 추가하거나 인원을 줄여주세요`;
           else if (!guestsReady(d, now)) error = '모두 준비완료를 눌러야 시작할 수 있어요';
-          else { d.state = G.create(d.seats.length); d.recKey = d.botAt = d.catchAt = null; for (const s of d.seats) if (!s.bot) s.ready = false; tick(d, now); }
+          else { d.state = G.create(d.seats.length); d.recKey = d.botAt = d.catchAt = null; d.played = 0; d.wins = []; d.tallied = false; for (const s of d.seats) if (!s.bot) s.ready = false; tick(d, now); }
         }
       } else if (m.t === 'lobby') { if (host) { d.state = null; d.botAt = null; for (const s of d.seats) if (!s.bot) s.ready = false; } }
       else if (m.t === 'action') {
-        if (d.state && m.a && typeof m.a === 'object') {
+        if (d.state && m.a && typeof m.a === 'object' && !(m.a.type === 'next' && finished(d))) {
           error = G.act(d.state, i, m.a);
           if (!error) { if (d.state.catchable >= 0 && Math.random() < 0.6) d.catchAt = now + botDelay * 2.5; tick(d, now); }
         }
       } else if (m.t === 'leave') { leave(d, i, out); return { msgs: [{ t: 'gone' }] }; }
       else return fail('알 수 없는 요청');
+      tally(d);
       const msgs = [];
       if (m.t === 'join') msgs.push({ t: 'joined', code });
       if (error) msgs.push({ t: 'error', text: error });

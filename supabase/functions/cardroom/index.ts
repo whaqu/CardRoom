@@ -105,7 +105,7 @@ var require_poker = __commonJS({
       for (let i = 0; i < 5; i++) n = n * 15 + (k[i] || 0);
       return n;
     }
-    function best(cards, kr) {
+    function best2(cards, kr) {
       let top = -1, five = null;
       const n = cards.length;
       if (n < 5) return null;
@@ -133,7 +133,7 @@ var require_poker = __commonJS({
       return { score: top, cat, five, name };
     }
     function handName(hole, board) {
-      if (board.length >= 3) return best(hole.concat(board)).name;
+      if (board.length >= 3) return best2(hole.concat(board)).name;
       return hole[0].r === hole[1].r ? "\uC6D0 \uD398\uC5B4" : "\uD558\uC774\uCE74\uB4DC";
     }
     function deck() {
@@ -218,7 +218,7 @@ var require_poker = __commonJS({
     function finish(s, showdown) {
       s.turn = -1;
       const win = s.p.map(() => 0);
-      const ranks = s.p.map((p) => showdown && alive(p) ? best(p.cards.concat(s.board), s.kr) : null);
+      const ranks = s.p.map((p) => showdown && alive(p) ? best2(p.cards.concat(s.board), s.kr) : null);
       const levels = [...new Set(s.p.filter((p) => p.total > 0).map((p) => p.total))].sort((a, b) => a - b);
       let prev = 0, carry = 0;
       for (const lv of levels) {
@@ -280,10 +280,10 @@ var require_poker = __commonJS({
         };
         const b = board.slice();
         while (b.length < 5) b.push(draw());
-        const mine = best(hole.concat(b)).score;
+        const mine = best2(hole.concat(b)).score;
         let lose = false, tie = 0;
         for (let o = 0; o < opp; o++) {
-          const x = best([draw(), draw()].concat(b)).score;
+          const x = best2([draw(), draw()].concat(b)).score;
           if (x > mine) {
             lose = true;
             break;
@@ -299,7 +299,7 @@ var require_poker = __commonJS({
       title: "\uD14D\uC0AC\uC2A4 \uD640\uB364",
       min: 2,
       max: 5,
-      best,
+      best: best2,
       score5,
       kit: { RV, START, HANDS_PER_LEVEL, BLINDS, NAMES, alive, canAct, nextSeat, put, finish, legal, deck },
       create(n) {
@@ -387,7 +387,7 @@ var require_poker = __commonJS({
               out: p.out,
               last: p.last,
               cards: p.cards.length ? reveal(j) ? p.cards : [{ back: 1 }, { back: 1 }] : [],
-              hand: res && res.showdown && alive(p) ? best(p.cards.concat(s.board)).name : ""
+              hand: res && res.showdown && alive(p) ? best2(p.cards.concat(s.board)).name : ""
             }))
           },
           log: s.log
@@ -975,7 +975,7 @@ var require_seven = __commonJS({
     "use strict";
     var { chance, rnd, log } = require_common();
     var poker2 = require_poker();
-    var { best } = poker2;
+    var { best: best2 } = poker2;
     var { RV, START, HANDS_PER_LEVEL, BLINDS, alive, canAct, nextSeat, put, finish, legal, deck } = poker2.kit;
     function openScore(cs) {
       const cnt = {};
@@ -986,7 +986,7 @@ var require_seven = __commonJS({
       return n;
     }
     function handName(cs) {
-      if (cs.length >= 5) return best(cs, true).name;
+      if (cs.length >= 5) return best2(cs, true).name;
       const n = Object.values(cs.reduce((m, c) => (m[c.r] = (m[c.r] || 0) + 1, m), {})).sort((a, b) => b - a);
       return n[0] === 4 ? "\uD3EC\uCE74\uB4DC" : n[0] === 3 ? "\uD2B8\uB9AC\uD50C" : n[0] === 2 ? n[1] === 2 ? "\uD22C \uD398\uC5B4" : "\uC6D0 \uD398\uC5B4" : "\uD558\uC774\uCE74\uB4DC";
     }
@@ -1076,7 +1076,7 @@ var require_seven = __commonJS({
         const fill = (cs) => {
           const a = cs.slice();
           while (a.length < 7) a.push(draw());
-          return best(a, true).score;
+          return best2(a, true).score;
         };
         const mine = fill(me.cards);
         let lose = false, tie = 0;
@@ -1212,7 +1212,7 @@ var require_seven = __commonJS({
               out: p.out,
               last: p.last,
               cards: p.cards.map((c) => show(p, j) ? c : c.up && !(!res && s.turn < 0) ? c : { back: 1 }),
-              hand: res && res.showdown && alive(p) ? best(p.cards, true).name : ""
+              hand: res && res.showdown && alive(p) ? best2(p.cards, true).name : ""
             }))
           },
           log: s.log
@@ -1232,6 +1232,28 @@ var import_seven = __toESM(require_seven());
 var sizeOf = (G, n) => Math.max(G.min, Math.min(G.max, Math.floor(Number(n)) || G.max));
 var GAMES = { poker: import_poker.default, seven: import_seven.default, blackjack: import_blackjack.default, doubt: import_doubt.default, color: import_color.default, onecard: import_onecard.default };
 var isPoker = (g) => g === "poker" || g === "seven";
+var isChips = (g) => isPoker(g) || g === "blackjack";
+var ROUNDS = { chips: [5, 10, 20, 0], games: [1, 3, 5, 10] };
+var roundsOf = (g, n) => {
+  const l = isChips(g) ? ROUNDS.chips : ROUNDS.games;
+  return l.includes(n) ? n : isChips(g) ? 0 : 1;
+};
+var best = (a) => a.map((_, i) => i).filter((i) => a[i] === Math.max(...a));
+function finished(d) {
+  const s = d.state;
+  if (!s) return false;
+  const n = roundsOf(d.game, d.rounds);
+  if (isPoker(d.game)) return !!s.over || !!n && !!s.result && s.handNo >= n;
+  if (d.game === "blackjack") return !!s.over || !!n && s.phase === "done" && s.round >= n;
+  return !!s.over && (d.played || 0) >= n;
+}
+function tally(d) {
+  const s = d.state;
+  if (!s || isChips(d.game) || !s.over || d.tallied) return;
+  d.tallied = true;
+  d.played = (d.played || 0) + 1;
+  for (const i of s.over.winners) d.wins[i] = (d.wins[i] || 0) + 1;
+}
 var OFFLINE_MS = 15e3;
 var AWAY_DELAY = 5e3;
 var CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -1260,10 +1282,16 @@ function createHandler({ url, key, botDelay = 1100 }) {
     const G = GAMES[d.game], names = labels(d, me);
     const fill = (t) => String(t || "").replace(/\{(\d+)\}/g, (_, j) => names[+j] || "?").replace(/^나 차례/, "\uB0B4 \uCC28\uB840");
     let view = null;
+    let series = null;
     if (d.state) {
       view = G.view(d.state, me);
       view.message = fill(view.message);
       view.log = view.log.slice(-12).map(fill);
+      const total = roundsOf(d.game, d.rounds), end = finished(d), chips = isChips(d.game);
+      const score = chips ? d.state.p.map((p) => p.chips) : d.seats.map((_, i) => d.wins?.[i] || 0);
+      series = { total, no: chips ? d.state.handNo || d.state.round : Math.min(total, (d.played || 0) + (d.state.over ? 0 : 1)), end, score: chips ? null : score };
+      if (end && (total > 1 || chips)) view.over = { winners: best(score), final: true };
+      if (end) view.buttons = [];
     }
     return {
       t: "room",
@@ -1273,6 +1301,8 @@ function createHandler({ url, key, botDelay = 1100 }) {
       min: G.min,
       max: G.max,
       size: sizeOf(G, d.size),
+      rounds: roundsOf(d.game, d.rounds),
+      series,
       me,
       host: d.host,
       started: !!d.state,
@@ -1317,7 +1347,7 @@ function createHandler({ url, key, botDelay = 1100 }) {
   }
   function tick(d, now) {
     const G = GAMES[d.game], s = d.state;
-    if (!s) return false;
+    if (!s || finished(d)) return false;
     const dl = G.timer ? G.timer(s) : 0;
     if (dl && dl <= now) {
       G.timeout(s);
@@ -1392,7 +1422,7 @@ function createHandler({ url, key, botDelay = 1100 }) {
       for (let k = 0; k < 5; k++) {
         const c = Array.from({ length: 5 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[rand(32)]).join("");
         const now = Date.now();
-        const d = { game: m.game, size: sizeOf(GAMES[m.game], m.size), host: 0, state: null, seats: [{ uid, nick: user.nickname, ready: false, seen: now }] };
+        const d = { game: m.game, size: sizeOf(GAMES[m.game], m.size), rounds: roundsOf(m.game, m.rounds), host: 0, state: null, seats: [{ uid, nick: user.nickname, ready: false, seen: now }] };
         if (await rpc("cardroom_room_save", { p_code: c, p_data: d, p_version: 0 })) return { msgs: [{ t: "joined", code: c }, roomMessage(c, d, 0, now)], wait: 3e3 };
       }
       return fail("\uBC29\uC744 \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC5B4\uC694");
@@ -1422,17 +1452,29 @@ function createHandler({ url, key, botDelay = 1100 }) {
           while (d.seats.length > d.size && d.seats.at(-1).bot) d.seats.pop();
           d.size = Math.max(d.size, d.seats.length);
         }
+      } else if (m.t === "rounds") {
+        if (host && !d.state) d.rounds = roundsOf(d.game, m.rounds);
       } else if (m.t === "ready") {
-        if (!host && (!d.state || d.state.over)) seat.ready = !!m.on;
+        if (!host && (!d.state || finished(d))) seat.ready = !!m.on;
+      } else if (m.t === "nextGame") {
+        if (d.state?.over && !isChips(d.game) && !finished(d)) {
+          d.state = G.create(d.seats.length);
+          d.recKey = d.botAt = d.catchAt = null;
+          d.tallied = false;
+          tick(d, now);
+        }
       } else if (m.t === "kick") {
         if (host && !d.state && d.seats[m.seat] && m.seat !== i) removeSeat(d, m.seat);
       } else if (m.t === "start") {
-        if (host && (!d.state || d.state.over)) {
+        if (host && (!d.state || finished(d))) {
           if (d.seats.length < (d.state ? G.min : sizeOf(G, d.size))) error = `${sizeOf(G, d.size)}\uBA85\uC774 \uBAA8\uC5EC\uC57C \uD574\uC694. AI\uB97C \uCD94\uAC00\uD558\uAC70\uB098 \uC778\uC6D0\uC744 \uC904\uC5EC\uC8FC\uC138\uC694`;
           else if (!guestsReady(d, now)) error = "\uBAA8\uB450 \uC900\uBE44\uC644\uB8CC\uB97C \uB20C\uB7EC\uC57C \uC2DC\uC791\uD560 \uC218 \uC788\uC5B4\uC694";
           else {
             d.state = G.create(d.seats.length);
             d.recKey = d.botAt = d.catchAt = null;
+            d.played = 0;
+            d.wins = [];
+            d.tallied = false;
             for (const s of d.seats) if (!s.bot) s.ready = false;
             tick(d, now);
           }
@@ -1444,7 +1486,7 @@ function createHandler({ url, key, botDelay = 1100 }) {
           for (const s of d.seats) if (!s.bot) s.ready = false;
         }
       } else if (m.t === "action") {
-        if (d.state && m.a && typeof m.a === "object") {
+        if (d.state && m.a && typeof m.a === "object" && !(m.a.type === "next" && finished(d))) {
           error = G.act(d.state, i, m.a);
           if (!error) {
             if (d.state.catchable >= 0 && Math.random() < 0.6) d.catchAt = now + botDelay * 2.5;
@@ -1455,6 +1497,7 @@ function createHandler({ url, key, botDelay = 1100 }) {
         leave(d, i, out);
         return { msgs: [{ t: "gone" }] };
       } else return fail("\uC54C \uC218 \uC5C6\uB294 \uC694\uCCAD");
+      tally(d);
       const msgs = [];
       if (m.t === "join") msgs.push({ t: "joined", code });
       if (error) msgs.push({ t: "error", text: error });

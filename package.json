@@ -6,7 +6,7 @@
     "test": "test"
   },
   "scripts": {
-    "test": "node test/sim.js",
+    "test": "node test/sim.js && node test/series.mjs",
     "build": "esbuild src/main.js --bundle --format=esm --platform=neutral --banner:js=\"// @ts-nocheck\" --outfile=supabase/functions/cardroom/index.ts"
   },
   "author": "",

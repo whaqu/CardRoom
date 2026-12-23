@@ -9,6 +9,9 @@ const GAMES = [
 ];
 const POKER_KINDS = { seven: ['세븐 포커', '2~5명'], poker: ['텍사스 홀덤', '2~5명'] };
 const sizeLabel = k => k === 1 ? '혼자' : k === 2 ? '1:1' : Array(k).fill(1).join(':');
+const isChips = g => isPoker(g) || g === 'blackjack';
+const roundList = g => isChips(g) ? [5, 10, 20, 0] : [1, 3, 5, 10];
+const roundRow = (g, on) => `<div class="row sizes">${roundList(g).map(k => `<button class="${k === on ? 'sel' : ''}" data-rounds="${k}">${k ? `${k}판` : '무제한'}</button>`).join('')}</div>`;
 const sizeRow = (sizes, on) => `<div class="row sizes">${sizes.map(k => `<button class="${k === on ? 'sel' : ''}" data-size="${k}">${sizeLabel(k)}</button>`).join('')}</div>`;
 const isPoker = g => g === 'poker' || g === 'seven';
 const RULES = {
@@ -22,6 +25,7 @@ const RULES = {
 let room = null, selected = new Set(), raiseOpen = false, game = 'poker', pokerKind = 'seven', discard = '', seen = new Set(), lastTurn = false, resultSeen = '';
 const store = (s, k, v) => { try { if (v === undefined) return window[s].getItem(k); window[s].setItem(k, v); } catch { return null; } };
 let muted = store('localStorage', 'muted') === '1', count = +store('localStorage', 'cr-size') || 2;
+let chipRounds = +(store('localStorage', 'cr-rounds-chip') ?? 10), gameRounds = +(store('localStorage', 'cr-rounds-game') || 1);
 let token = store('localStorage', 'cr-auth') || '', nick = '', authed = false;
 const SB = window.CARDROOM;
 let pendingCode = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
@@ -149,6 +153,7 @@ function card(c, cls = '', attr = '') {
 const fresh = key => { if (seen.has(key)) return ''; seen.add(key); return 'deal'; };
 
 /* ---------- 홈 ---------- */
+const roundsNow = () => { const g = game === 'poker' ? pokerKind : game; return isChips(g) ? chipRounds : gameRounds; };
 const sizeNow = () => game === 'blackjack' ? count : Math.max(2, count);
 function home() {
   room = null; prev = null; document.querySelectorAll('.flying').forEach(e => e.remove()); document.querySelector('.banner')?.remove();
@@ -164,6 +169,7 @@ function home() {
     <div class="row">${Object.entries(POKER_KINDS).map(([k, v]) => `<button style="flex:1" class="${game === 'poker' && pokerKind === k ? 'sel' : ''}" data-kind="${k}">${v[0]}</button>`).join('')}</div>
     <div class="grid">${GAMES.slice(1).map(g => `<button class="tile ${game === g[0] ? 'sel' : ''}" data-game="${g[0]}"><b>${g[1]}</b><span>${g[2]}</span></button>`).join('')}</div>
     <div class="muted">인원</div>${sizeRow(game === 'blackjack' ? [1, 2, 3, 4, 5] : [2, 3, 4, 5], sizeNow())}
+    <div class="muted">판 수</div>${roundRow(game === 'poker' ? pokerKind : game, roundsNow())}
     <div class="row"><button class="primary" style="flex:1" id="solo">AI와 바로 시작</button><button style="flex:1" id="make">친구 초대방</button></div>
     <div class="box"><div class="row"><input type="text" id="code" maxlength="5" placeholder="초대 코드 5자리" value="${esc(pendingCode)}" autocapitalize="characters"><button id="join">참가</button></div></div>
     <div class="row"><button style="flex:1" id="tut">홀덤 튜토리얼</button><button style="flex:1" id="ranks">족보</button></div>
@@ -174,8 +180,13 @@ function home() {
   const chosen = () => game === 'poker' ? pokerKind : game;
   $('#app').querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { pokerKind = b.dataset.kind; $('[data-game=poker]').click(); });
   $('#app').querySelectorAll('[data-size]').forEach(b => b.onclick = () => { count = +b.dataset.size; store('localStorage', 'cr-size', count); $(`[data-game=${game}]`).click(); });
-  $('#make').onclick = need(() => send({ t: 'create', game: chosen(), size: sizeNow() }));
-  $('#solo').onclick = need(() => { const k = sizeNow(); send({ t: 'create', game: chosen(), size: k }); for (let i = 1; i < k; i++) send({ t: 'addBot' }); send({ t: 'start' }); });
+  $('#app').querySelectorAll('[data-rounds]').forEach(b => b.onclick = () => {
+    const k = +b.dataset.rounds, chip = isChips(chosen());
+    if (chip) chipRounds = k; else gameRounds = k;
+    store('localStorage', chip ? 'cr-rounds-chip' : 'cr-rounds-game', k); $(`[data-game=${game}]`).click();
+  });
+  $('#make').onclick = need(() => send({ t: 'create', game: chosen(), size: sizeNow(), rounds: roundsNow() }));
+  $('#solo').onclick = need(() => { const k = sizeNow(); send({ t: 'create', game: chosen(), size: k, rounds: roundsNow() }); for (let i = 1; i < k; i++) send({ t: 'addBot' }); send({ t: 'start' }); });
   $('#join').onclick = need(() => send({ t: 'join', code: $('#code').value }));
   $('#tut').onclick = () => Tutorial.start();
   $('#ranks').onclick = () => Tutorial.ranks(pokerKind === 'seven' ? RULES.seven : '');
@@ -194,6 +205,8 @@ function lobby() {
     <div class="box">${room.players.map((p, i) => `<div class="plist"><span>${esc(p.name)} ${i === room.host ? '<span class="muted">방장</span>' : ''} ${p.online ? '' : '<span class="muted">(끊김)</span>'}${i !== room.host ? `<span class="rd ${p.ready ? 'on' : ''}">${p.ready ? '준비완료' : '대기'}</span>` : ''}</span>${host && i !== room.me ? `<button class="small" data-kick="${i}">빼기</button>` : ''}</div>`).join('')}
       <div class="muted">${room.players.length} / ${room.size}명</div>
       ${host ? sizeRow([1, 2, 3, 4, 5].filter(k => k >= room.min && k >= room.players.filter(x => !x.bot).length), room.size) : ''}
+      <div class="muted">${room.rounds ? `${room.rounds}판 승부` : '판 수 무제한'}</div>
+      ${host ? roundRow(room.game, room.rounds) : ''}
       ${host ? `<button id="bot" ${room.players.length >= room.size ? 'disabled' : ''}>+ AI 추가</button>` : ''}</div>
     ${host ? `<button class="primary" id="start" ${room.players.length < room.size || !room.allReady ? 'disabled' : ''}>${room.players.length < room.size ? `${room.size - room.players.length}명 더 필요해요` : room.allReady ? '게임 시작' : '모두 준비하면 시작할 수 있어요'}</button>` : `<button class="${room.players[room.me].ready ? '' : 'primary'}" id="ready">${room.players[room.me].ready ? '준비 취소' : '준비완료'}</button>`}
     <p class="muted">${room.game === 'poker' ? '처음이라면 홈의 포커 튜토리얼을 해보세요. 시작 칩 1000, 블라인드는 8판마다 올라요.' : RULES[room.game]}</p>
@@ -207,12 +220,16 @@ function lobby() {
   };
   if (host) {
     $('#app').querySelectorAll('[data-size]').forEach(b => b.onclick = () => send({ t: 'size', size: +b.dataset.size }));
+    $('#app').querySelectorAll('[data-rounds]').forEach(b => b.onclick = () => send({ t: 'rounds', rounds: +b.dataset.rounds }));
     $('#bot').onclick = () => send({ t: 'addBot' });
     $('#start').onclick = () => send({ t: 'start' });
     $('#app').querySelectorAll('[data-kick]').forEach(b => b.onclick = () => send({ t: 'kick', seat: +b.dataset.kick }));
   }
 }
 
+const roundText = () => { const r = room.series; return !r ? '#1' : r.total ? `${r.no}/${r.total}판` : `#${r.no}`; };
+const scoreText = () => room.series?.score && room.series.total > 1 ? `<small>${room.series.score.map((w, i) => `${esc(room.players[i].name)} ${w}승`).join(' · ')}</small>` : '';
+const names = list => list.map(i => esc(room.players[i].name)).join(', ');
 function header(sub) {
   return `<header><button class="small ghost" id="leave">←</button><div class="title">${esc(room.title)}<small>${sub}</small></div>
   <button class="small ghost" id="help">${isPoker(room.game) ? '족보' : '규칙'}</button><button class="small ghost" id="snd" aria-label="소리">${muted ? '소리 끔' : '소리'}</button></header>`;
@@ -241,7 +258,7 @@ function poker() {
   const v = room.view, p = v.poker, n = room.players.length, res = p.result, L = p.legal;
   const tut = Tutorial.on;
   $('#app').innerHTML = `<div class="pkwrap" style="display:flex;flex-direction:column;height:100%;min-height:0">
-    ${header(tut ? '튜토리얼' : p.seven ? `#${p.handNo} · 기본금 ${p.ante}` : `#${p.handNo} · ${p.sb}/${p.bb}`)}
+    ${header(tut ? '튜토리얼' : p.seven ? `${roundText()} · 기본금 ${p.ante}` : `${roundText()} · ${p.sb}/${p.bb}`)}
     ${tut ? Tutorial.coach() : ''}
     <div class="stage pk"><div class="felt"></div></div><div class="bar"></div></div>`;
   // 하단 조작부
@@ -312,7 +329,7 @@ function drawTable() {
   const winText = res ? res.winners.map(w => `${esc(room.players[w.i].name)} +${w.amt}${w.name ? `<br><small>${w.name}</small>` : ''}`).join('<br>') : '';
   const logLine = room.view.log.at(-1) || '';
   html += `<div class="center"><div class="pot">팟 ${p.pot.toLocaleString()}</div><div class="board">${slots}</div>
-    ${room.view.over ? `<div class="win-note">${esc(room.players[room.view.over.winners[0]].name)} 최종 우승</div>` : res ? `<div class="win-note">${winText}</div>` : `<div class="note">${esc(logLine)}</div>`}</div>`;
+    ${room.view.over ? `<div class="win-note">${names(room.view.over.winners)} 최종 우승</div>` : res ? `<div class="win-note">${winText}</div>` : `<div class="note">${esc(logLine)}</div>`}</div>`;
   html += pileHtml(p);
   stage.querySelectorAll(':scope>:not(.felt)').forEach(e => e.remove());
   stage.insertAdjacentHTML('beforeend', html);
@@ -403,18 +420,19 @@ function generic() {
   const bj = room.game === 'blackjack', wheelGame = !bj;
   const cw = Math.round(Math.max(40, Math.min(66, innerHeight * .085, $('#app').clientWidth * .14)));
   $('#app').style.setProperty('--cw', cw + 'px');
-  $('#app').innerHTML = `${header('')}
+  $('#app').innerHTML = `${header(room.series && room.series.total !== 1 ? roundText() : '')}
     <div class="table ${wheelGame ? 'wide' : ''}"><div class="opps">${order.map(i => seat(i)).join('')}</div>
       <div class="msg">${esc(v.message)} <span id="count" class="muted"></span></div>
       ${wheelGame ? tableHtml(v) : `<div class="piles">${v.table.map(t => `<div><div class="cards">${t.cards.map((c, j) => card(c, fresh(`t:${t.label}:${j}:${c.id || 'b'}`))).join('')}</div>${esc(t.label)}</div>`).join('')}</div>`}
       <div class="log">${v.log.slice(-4).map(esc).join('<br>')}</div></div>
     <div class="bar"><div class="info"><span><b data-seat="${room.me}" style="position:relative">${esc(room.players[room.me].name)}</b> · ${esc(v.seats[room.me].info)} ${esc(bj ? v.handLabel : '')} ${esc(v.seats[room.me].tag && bj ? '· ' + v.seats[room.me].tag : '')}</span></div>
       ${wheelGame ? `<div class="wheel">${v.hand.map(c => card(c, `${!c.playable && v.select ? 'no' : ''} ${selected.has(c.id) ? 'up' : ''}`, `data-id="${c.id}"`)).join('')}</div>` : `<div class="hand ${v.hand.length > 7 ? 'tight' : ''}">${v.hand.map(c => card(c, `${c.playable === false && v.select ? 'no' : ''} ${selected.has(c.id) ? 'up' : ''}`, `data-id="${c.id}"`)).join('')}</div>`}
-      <div class="actions">${v.over ? `<div class="msg" style="width:100%">${v.over.winners.length ? v.over.winners.map(i => esc(room.players[i].name)).join(', ') + ' 승리!' : '게임 종료'}</div>${overButtons()}`
+      <div class="actions">${v.over ? `<div class="msg" style="width:100%">${v.over.final ? (v.over.winners.length ? names(v.over.winners) + ' 최종 우승!' : '게임 종료') : v.over.winners.length ? names(v.over.winners) + ' 승리!' : '게임 종료'}${scoreText()}</div>${room.series.end ? overButtons() : '<button class="primary" id="nextg">다음 판</button>'}`
         : `${v.select && v.select.max > 1 ? `<button class="primary" id="play" ${selected.size ? '' : 'disabled'}>${esc(v.select.label)}</button>` : ''}${v.buttons.map((b, i) => `<button class="${b.style || ''}" data-btn="${i}">${esc(b.label)}</button>`).join('')}`}</div></div>`;
   if ($('#play')) $('#play').onclick = () => throwCards([...selected]);
   if (wheelGame) { bindWheel(v); tableMotion(v); }
   document.querySelectorAll('[data-btn]').forEach(b => b.onclick = () => act(v.buttons[+b.dataset.btn].action));
+  if ($('#nextg')) $('#nextg').onclick = () => { seen.clear(); send({ t: 'nextGame' }); };
   bindHeader(); bindOver(); countdown();
 }
 
