@@ -1,5 +1,5 @@
 // 항상 최신 버전을 먼저 받고, 오프라인이면 저장본 사용 (튜토리얼·족보는 오프라인 가능)
-const CACHE = 'cardroom-v6';
+const CACHE = 'cardroom-v7';
 const FILES = ['./', 'style.css', 'config.js', 'app.js', 'tutorial.js', 'manifest.json', 'icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
