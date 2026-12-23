@@ -140,5 +140,6 @@ header .title small{color:var(--dim);font-family:system-ui;font-weight:400;margi
 /* 세로 전용: 넓은 화면에서도 폰 모양 세로 칼럼 */
 #app{width:100%;max-width:480px;margin:0 auto;position:relative}
 #rotate{display:none;position:fixed;inset:0;z-index:40;background:var(--bg);align-items:center;justify-content:center;text-align:center;font-size:18px;padding:20px}
-@media (orientation:landscape) and (max-height:520px) and (pointer:coarse){#rotate{display:flex}}
+/* 키보드가 열려 화면이 낮아질 때는 띄우지 않음 */
+@media (orientation:landscape) and (max-height:520px) and (pointer:coarse){body:not(:has(input:focus)) #rotate{display:flex}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
