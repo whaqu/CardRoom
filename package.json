@@ -1,0 +1,21 @@
+{
+  "name": "cardroom",
+  "version": "1.0.0",
+  "description": "",
+  "main": "server.js",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/sim.js"
+  },
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "ws": "^8.23.4"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
