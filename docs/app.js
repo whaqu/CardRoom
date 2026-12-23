@@ -14,10 +14,11 @@ const RULES = {
   onecard: '무늬나 숫자가 같으면 낼 수 있어요. 공격: 2(+2) A(+3) ♠A(+5) 흑백조커(+5) 컬러조커(+7). 같거나 더 센 공격 카드로 넘길 수 있어요. J 건너뛰기, Q 방향전환, K 한 번 더, 7 무늬 변경. 20장이 되면 파산.',
 };
 
-let ws, room = null, selected = new Set(), raiseOpen = false, game = 'poker', seen = new Set(), lastTurn = false, resultSeen = '';
+let room = null, selected = new Set(), raiseOpen = false, game = 'poker', seen = new Set(), lastTurn = false, resultSeen = '';
 const store = (s, k, v) => { try { if (v === undefined) return window[s].getItem(k); window[s].setItem(k, v); } catch { return null; } };
 let muted = store('localStorage', 'muted') === '1';
-let token = store('localStorage', 'auth') || '', nick = '', SB = null, authed = false;
+let token = store('localStorage', 'cr-auth') || '', nick = '', authed = false;
+const SB = window.CARDROOM;
 let pendingCode = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
 
 /* ---------- 소리 ---------- */
@@ -31,30 +32,31 @@ function beep(f, d = .07, v = .05, delay = 0) {
 }
 const sfx = { deal: () => beep(280, .05), chip: () => { beep(1400, .04, .03); beep(1900, .05, .02, .04); }, turn: () => { beep(660, .12); beep(880, .16, .05, .1); }, win: () => [523, 659, 784, 1047].forEach((f, i) => beep(f, .25, .06, i * .11)) };
 
-/* ---------- 계정 (리프트 허브) ---------- */
+/* ---------- 계정 ---------- */
+const sbHeaders = () => ({ apikey: SB.key, Authorization: `Bearer ${SB.key}`, 'Content-Type': 'application/json' });
 async function rpc(fn, args) {
-  SB = SB || await (await fetch('/config.json')).json();
-  const res = await fetch(`${SB.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: SB.key, Authorization: `Bearer ${SB.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
+  const res = await fetch(`${SB.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: sbHeaders(), body: JSON.stringify(args) });
   if (!res.ok) throw new Error(res.status);
   return res.json();
 }
 const AUTH_ERR = {
-  bad_nickname: '닉네임은 한글·영문·숫자 2~12자예요', reserved: '쓸 수 없는 닉네임이에요', nickname_taken: '이미 있는 닉네임이에요',
-  bad_password: '비밀번호는 숫자 6자리 이상이에요', invalid: '닉네임이나 비밀번호가 달라요', too_many: '시도가 너무 많아요. 잠시 후 다시 해주세요', locked: '여러 번 틀려서 2분간 잠겼어요',
+  bad_nickname: '닉네임은 한글·영문·숫자 2~10자예요', nickname_taken: '이미 있는 닉네임이에요', bad_password: '비밀번호는 숫자 4~12자리예요',
+  invalid: '닉네임이나 비밀번호가 달라요', too_many: '시도가 너무 많아요. 잠시 후 다시 해주세요', locked: '여러 번 틀려서 5분간 잠겼어요',
 };
 async function signIn(register) {
   const n = $('#nick').value.trim(), p = $('#pin').value;
   if (!n || !p) return toast('닉네임과 비밀번호를 입력해 주세요');
-  if (register && !/^\d{6,}$/.test(p)) return toast(AUTH_ERR.bad_password);
+  if (!/^\d{4,12}$/.test(p)) return toast(AUTH_ERR.bad_password);
   try {
-    const r = await rpc(register ? 'hub_register' : 'hub_login', register ? { p_nickname: n, p_password: p, p_device_token: null } : { p_nickname: n, p_password: p });
+    const r = await rpc(register ? 'cardroom_register' : 'cardroom_login', { p_nickname: n, p_pin: p });
     if (!r.ok) return toast(AUTH_ERR[r.error] || '로그인하지 못했어요');
-    token = r.token; store('localStorage', 'auth', token); send({ t: 'auth', token });
-  } catch { toast('계정 서버에 연결할 수 없어요'); }
+    token = r.token; store('localStorage', 'cr-auth', token); send({ t: 'auth' });
+  } catch { toast('서버에 연결할 수 없어요'); }
 }
-function signedOut() { token = ''; nick = ''; authed = false; store('localStorage', 'auth', ''); room = null; home(); }
+function signedOut() { token = ''; nick = ''; authed = false; store('localStorage', 'cr-auth', ''); leaveChannel(); room = null; home(); }
 function logout() {
-  send({ t: 'logout' }); rpc('hub_logout', { p_token: token }).catch(() => {}); signedOut();
+  const t = token;
+  (room ? send({ t: 'leave' }) : Promise.resolve()).then(() => { rpc('cardroom_logout', { p_token: t }).catch(() => {}); signedOut(); });
 }
 async function ranking(game = null) {
   const tabs = [[null, '전체'], ...GAMES.map(g => [g[0], g[1]])];
@@ -72,30 +74,58 @@ async function myRecord() {
   try { const r = await rpc('cardroom_ranking', { p_game: null, p_nickname: nick }); const el = $('#rec'); if (el) el.textContent = r.me ? `${r.me.wins}승 ${r.me.losses}패 · ${r.me.rank}위` : '아직 전적 없음'; } catch {}
 }
 
-/* ---------- 통신 ---------- */
-function connect() {
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
-  ws.onopen = () => { if (token) send({ t: 'auth', token }); };
-  ws.onmessage = e => {
-    const m = JSON.parse(e.data);
-    if (m.t === 'authed') {
-      nick = m.nick; authed = true;
-      const code = pendingCode || m.room;
-      if (code) send({ t: 'join', code }); else if (!Tutorial.on) home();
-    } else if (m.t === 'authfail') { if (m.retry) toast(m.text); else { toast(m.text); signedOut(); } }
-    else if (m.t === 'kicked') { toast(m.text); signedOut(); }
-    else if (m.t === 'joined') { history.replaceState(null, '', '/?room=' + m.code); pendingCode = ''; }
-    else if (m.t === 'room') {
-      if (!room || room.view?.over && !m.view?.over) { seen.clear(); selected.clear(); }
-      room = m; if (!Tutorial.on) render();
-    } else if (m.t === 'gone') { forget(); if (m.text) toast(m.text); home(); }
-    else if (m.t === 'error') toast(m.text);
-  };
-  ws.onclose = () => { authed = false; if (room) toast('연결이 끊겼어요. 다시 연결 중…'); setTimeout(connect, 1500); };
+/* ---------- 통신: Edge Function 요청 + Realtime 알림 ---------- */
+let curCode = '', chain = Promise.resolve(), pollT, ticking = false, lastRoom = '';
+function send(o) {
+  chain = chain.then(() => call(o));
+  return chain;
 }
-const send = o => ws.readyState === 1 ? ws.send(JSON.stringify(o)) : toast('서버에 연결 중이에요');
+async function call(o) {
+  if (!token) return;
+  try {
+    const res = await fetch(`${SB.url}/functions/v1/cardroom`, { method: 'POST', headers: sbHeaders(), body: JSON.stringify({ code: curCode, ...o, token }) });
+    const data = await res.json();
+    for (const m of data.msgs || []) onMessage(m);
+    if (curCode) schedule(data.wait || 3000);
+  } catch {
+    if (o.t !== 'tick') toast('서버에 연결할 수 없어요');
+    if (curCode) schedule(3000);
+  }
+}
+function schedule(ms) { clearTimeout(pollT); pollT = setTimeout(tick, ms); }
+function tick() {
+  if (!curCode || ticking || document.hidden) return;
+  ticking = true; send({ t: 'tick' }).finally(() => { ticking = false; });
+}
+function onMessage(m) {
+  if (m.t === 'authed') {
+    nick = m.nick; authed = true;
+    const code = pendingCode || m.room;
+    if (code) send({ t: 'join', code }); else if (!Tutorial.on) home();
+  } else if (m.t === 'authfail') { toast(m.text); signedOut(); }
+  else if (m.t === 'joined') { curCode = m.code; joinChannel(m.code); history.replaceState(null, '', '?room=' + m.code); pendingCode = ''; }
+  else if (m.t === 'room') {
+    const sig = JSON.stringify({ ...m, now: 0 });
+    if (sig === lastRoom && room) return; // 바뀐 게 없으면 다시 그리지 않음
+    lastRoom = sig;
+    if (!room || room.view?.over && !m.view?.over) { seen.clear(); selected.clear(); }
+    room = m; if (!Tutorial.on) render();
+  } else if (m.t === 'gone') { forget(); if (m.text) toast(m.text); home(); }
+  else if (m.t === 'error') { toast(m.text); if (!room) pendingCode = ''; }
+}
+let rt, rtBeat;
+function joinChannel(code) {
+  leaveChannel();
+  const sock = rt = new WebSocket(`${SB.url.replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=${SB.key}&vsn=1.0.0`);
+  const push = (topic, event, payload) => sock.readyState === 1 && sock.send(JSON.stringify({ topic, event, payload, ref: String(Date.now()) }));
+  sock.onopen = () => { push(`realtime:cardroom:${code}`, 'phx_join', { config: { broadcast: { self: false } } }); rtBeat = setInterval(() => push('phoenix', 'heartbeat', {}), 25000); };
+  sock.onmessage = e => { try { if (JSON.parse(e.data).event === 'broadcast') schedule(80); } catch {} };
+  sock.onclose = () => { if (rt === sock && curCode === code) setTimeout(() => { if (rt === sock && curCode === code) joinChannel(code); }, 3000); };
+}
+function leaveChannel() { clearInterval(rtBeat); const s = rt; rt = null; s?.close(); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 const act = a => { send({ t: 'action', a }); selected.clear(); raiseOpen = false; };
-function forget() { history.replaceState(null, '', '/'); room = null; pendingCode = ''; }
+function forget() { curCode = ''; lastRoom = ''; clearTimeout(pollT); leaveChannel(); history.replaceState(null, '', location.pathname); room = null; pendingCode = ''; }
 
 let toastT;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2400); }
@@ -118,8 +148,8 @@ function home() {
   room = null;
   const account = token
     ? `<div class="box me-box"><div><b>${esc(nick || '접속 중…')}</b><div class="muted" id="rec">&nbsp;</div></div><button class="small" id="logout">로그아웃</button></div>`
-    : `<div class="box"><input type="text" id="nick" maxlength="12" placeholder="닉네임" autocomplete="username"><input type="password" id="pin" inputmode="numeric" maxlength="20" placeholder="숫자 비밀번호 (6자리 이상)" autocomplete="current-password">
-      <div class="row"><button class="primary" style="flex:1" id="login">로그인</button><button style="flex:1" id="signup">가입</button></div><p class="muted">리프트 허브 계정을 그대로 쓸 수 있어요.</p></div>`;
+    : `<div class="box"><input type="text" id="nick" maxlength="10" placeholder="닉네임" autocomplete="username"><input type="password" id="pin" inputmode="numeric" maxlength="12" placeholder="숫자 비밀번호 (4~12자리)" autocomplete="current-password">
+      <div class="row"><button class="primary" style="flex:1" id="login">로그인</button><button style="flex:1" id="signup">가입</button></div></div>`;
   $('#app').innerHTML = `<div class="scroll"><div class="wrap">
     <div class="brand"><h1>CardRoom</h1></div>
     ${account}
@@ -159,7 +189,7 @@ function lobby() {
   $('#leave').onclick = () => send({ t: 'leave' });
   if ($('#ready')) $('#ready').onclick = () => send({ t: 'ready', on: !room.players[room.me].ready });
   $('#invite').onclick = async () => {
-    const url = location.origin + '/?room=' + room.code;
+    const url = location.origin + location.pathname + '?room=' + room.code;
     try { if (navigator.share) return await navigator.share({ title: 'CardRoom 초대', text: `${room.title} 한 판! 코드 ${room.code}`, url }); await navigator.clipboard.writeText(url); toast('링크를 복사했어요'); }
     catch (e) { if (e.name !== 'AbortError') modal(`<h3>초대 링크</h3><p style="user-select:text;-webkit-user-select:text;word-break:break-all">${esc(url)}</p>`); }
   };
@@ -324,5 +354,5 @@ function render() {
   if (p) { if (!p.legal) raiseOpen = false; poker(); } else generic();
 }
 addEventListener('resize', () => { if (room?.started) room.view.poker ? drawTable() : generic(); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-connect(); home();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+home(); if (token) send({ t: 'auth' });

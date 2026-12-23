@@ -9,7 +9,7 @@ function total(cs) {
 const natural = c => c.length === 2 && total(c).t === 21;
 const draw = s => { if (s.deck.length < 20) s.deck = shuffle([...deck52(), ...deck52(), ...deck52(), ...deck52()].map((c, i) => ({ ...c, id: c.id + '_' + i }))); return s.deck.pop(); };
 function startBet(s) {
-  s.phase = 'bet'; s.dealer = []; s.turn = -1;
+  s.phase = 'bet'; s.round = (s.round || 0) + 1; s.dealer = []; s.turn = -1;
   for (const p of s.p) Object.assign(p, { cards: [], bet: 0, done: false, res: '' });
   if (s.p.every(p => p.chips <= 0)) s.over = true;
 }

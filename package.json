@@ -2,20 +2,16 @@
   "name": "cardroom",
   "version": "1.0.0",
   "description": "",
-  "main": "server.js",
   "directories": {
     "test": "test"
   },
   "scripts": {
-    "start": "node server.js",
-    "test": "node test/sim.js"
+    "test": "node test/sim.js",
+    "build": "esbuild src/main.js --bundle --format=esm --platform=neutral --banner:js=\"// @ts-nocheck\" --outfile=supabase/functions/cardroom/index.ts"
   },
   "author": "",
   "license": "ISC",
-  "dependencies": {
-    "ws": "^8.23.4"
-  },
-  "engines": {
-    "node": ">=18"
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

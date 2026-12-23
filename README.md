@@ -2,32 +2,24 @@
 
 포커, 블랙잭, 다우트, 컬러 카드, 원카드. 초대 코드로 친구와 하거나 AI와 합니다. 세로 화면 전용.
 
-## 실행
+- 화면: `docs/` (GitHub Pages)
+- 게임 서버: Supabase Edge Function `cardroom` (`src/`, `games/`)
+- 계정·전적·방: `supabase/schema.sql` (`cardroom_` 테이블)
+
+## 설치
+
+1. Supabase SQL Editor에서 `supabase/schema.sql` 실행
+2. `supabase/functions/cardroom/index.ts`를 함수 이름 `cardroom`으로 배포 (JWT 검증 끔)
+3. GitHub 저장소 Settings → Pages → Branch `main`, 폴더 `/docs`
+
+## 개발
 
     npm install
-    npm start
+    npm test        # 게임 규칙 테스트
+    npm run build   # Edge Function 파일 생성
 
-http://localhost:3000
+## 규칙 메모
 
-## 계정과 전적
-
-리프트 허브 Supabase의 계정(`hub_accounts`)을 씁니다.
-전적 테이블은 `supabase/cardroom.sql`을 SQL Editor에서 한 번 실행해 만들고,
-서버 환경변수 `CARDROOM_SECRET`을 설정해야 저장됩니다.
-
-- 포커: 칩을 건 판마다, 블랙잭: 라운드마다(무승부 제외), 나머지: 게임마다 승/패
-- 진행 중에 나가면 패
-
-## 배포
-
-Node 웹 서비스로 올립니다. Build `npm install`, Start `npm start`.
-
-## 참고
-
-- 방 정보는 서버 메모리에만 있어 재시작하면 사라집니다.
-- 접속이 끊기면 20초 뒤부터 AI가 대신 둡니다. 같은 계정으로 다른 기기에서 로그인하면 이어서 합니다.
+- 전적: 포커는 칩을 건 판마다, 블랙잭은 라운드마다(무승부 제외), 나머지는 게임마다. 진행 중 나가면 패.
+- 접속이 끊기면 AI가 대신 둡니다. 같은 계정으로 다른 기기에서 로그인하면 이어서 합니다.
 - 칩은 게임 점수이며 현금 가치가 없습니다.
-
-## 테스트
-
-    npm test
