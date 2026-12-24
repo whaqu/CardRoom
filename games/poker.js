@@ -1,6 +1,7 @@
 'use strict';
 // 텍사스 홀덤 (노리밋). 칩은 게임용 점수이며 현금 가치가 없습니다.
-const { shuffle, chance, rnd, log, SUITS } = require('./common');
+const { shuffle, log, SUITS } = require('./common');
+const { decide, note } = require('./pokerbot');
 const RV = { 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, J: 11, Q: 12, K: 13, A: 14 };
 const NAMES = ['하이카드', '원 페어', '투 페어', '트리플', '스트레이트', '플러시', '풀하우스', '포카드', '스트레이트 플러시'];
 const START = 1000, HANDS_PER_LEVEL = 8, BLINDS = [10, 15, 25, 40, 60, 100, 150, 250, 400];
@@ -66,7 +67,7 @@ function put(s, i, amt) {
 }
 
 function deal(s) {
-  for (const p of s.p) Object.assign(p, { out: p.chips <= 0, folded: false, bet: 0, total: 0, cards: [], acted: false, last: '' });
+  for (const p of s.p) Object.assign(p, { out: p.chips <= 0, folded: false, bet: 0, total: 0, cards: [], acted: false, last: '', rng: 1 });
   const inGame = s.p.filter(p => !p.out);
   if (inGame.length < 2) { s.over = true; return; }
   s.handNo++;
@@ -148,23 +149,6 @@ function legal(s, i) {
   return { toCall, min, max, canRaise: !p.acted && p.chips > toCall && others };
 }
 
-// 상대 패를 모르는 상태에서의 승률 추정 (AI는 자기 패와 공개 카드만 봄)
-function equity(hole, board, opp, iters) {
-  const known = new Set(hole.concat(board).map(c => c.id));
-  const rest = deck().filter(c => !known.has(c.id));
-  let w = 0;
-  for (let t = 0; t < iters; t++) {
-    let k = rest.length;
-    const draw = () => { const j = rnd(k); k--; const c = rest[j]; rest[j] = rest[k]; rest[k] = c; return c; };
-    const b = board.slice(); while (b.length < 5) b.push(draw());
-    const mine = best(hole.concat(b)).score;
-    let lose = false, tie = 0;
-    for (let o = 0; o < opp; o++) { const x = best([draw(), draw()].concat(b)).score; if (x > mine) { lose = true; break; } if (x === mine) tie++; }
-    if (!lose) w += 1 / (tie + 1);
-  }
-  return w / iters;
-}
-
 module.exports = {
   key: 'poker', title: '텍사스 홀덤', min: 2, max: 5, best, score5, made, kit: { RV, START, HANDS_PER_LEVEL, BLINDS, NAMES, alive, canAct, nextSeat, put, finish, legal, deck },
   create(n) { const s = { p: Array.from({ length: n }, () => ({ chips: START })), dealer: -1, handNo: 0, log: [] }; deal(s); return s; },
@@ -173,13 +157,14 @@ module.exports = {
     if (a.type === 'next') { if (!s.result || s.over) return '지금은 안 돼요'; deal(s); return null; }
     if (s.result || s.turn !== i) return '내 차례가 아니에요';
     const p = s.p[i], L = legal(s, i);
-    if (a.type === 'fold') { p.folded = true; p.last = '폴드'; }
-    else if (a.type === 'call') { put(s, i, L.toCall); p.last = L.toCall ? (p.chips ? '콜' : '올인') : '체크'; }
+    if (a.type === 'fold') { note(s, i, 'fold'); p.folded = true; p.last = '폴드'; }
+    else if (a.type === 'call') { note(s, i, 'call'); put(s, i, L.toCall); p.last = L.toCall ? (p.chips ? '콜' : '올인') : '체크'; }
     else if (a.type === 'raise') {
       if (!L.canRaise) return '레이즈할 수 없어요';
       const to = Math.floor(Number(a.amount));
       if (!(to >= L.min && to <= L.max && to > s.cur)) return '금액을 확인해 주세요';
       const size = to - s.cur, opened = s.cur > 0;
+      note(s, i, 'raise');
       put(s, i, to - p.bet);
       if (size >= s.minRaise) { s.minRaise = size; for (const q of s.p) q.acted = false; }
       s.cur = to;
@@ -190,24 +175,7 @@ module.exports = {
     advance(s);
     return null;
   },
-  bot(s, i) {
-    const p = s.p[i], L = legal(s, i);
-    const opp = s.p.filter((q, j) => j !== i && alive(q)).length;
-    const eq = equity(p.cards, s.board, opp, s.board.length ? 250 : 180);
-    const pot = s.p.reduce((a, q) => a + q.total, 0);
-    const odds = L.toCall / (pot + L.toCall || 1);
-    const strength = eq * (opp + 1); // 1 = 평균
-    const raise = f => ({ type: 'raise', amount: Math.max(L.min, Math.min(L.max, s.cur + Math.round(Math.max(s.bb * 2, pot * f) / 5) * 5)) });
-    const big = L.toCall > p.chips * 0.4;
-    if (L.canRaise && ((strength > 1.55 && eq > 0.4 && chance(0.7)) || eq > 0.85)) {
-      if (!big || eq > 0.65) return raise(eq > 0.75 ? 1 : 0.6);
-    }
-    if (L.canRaise && !L.toCall && chance(0.1)) return raise(0.5); // 블러프
-    if (!L.toCall) return { type: 'call' };
-    if (big && eq < 0.5) return { type: 'fold' };
-    if (eq >= odds + 0.04 || (L.toCall <= s.bb && strength > 0.7)) return { type: 'call' };
-    return chance(0.06) ? { type: 'call' } : { type: 'fold' };
-  },
+  bot(s, i) { return decide(s, i, legal(s, i)); },
   view(s, i) {
     const res = s.result;
     const me = s.p[i], mine = made(me.folded || !me.cards.length ? [] : me.cards.concat(s.board));

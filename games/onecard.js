@@ -71,7 +71,7 @@ module.exports = {
     const choose = SUITS.map(x => ({ label: SYM[x], value: x }));
     return {
       over: s.over || null,
-      message: `{${s.turn}} 차례 · 무늬 ${SYM[s.suit]}${s.attack ? ` · ${s.attack}장 공격 중` : ''}`,
+      message: s.over ? '게임 종료' : `{${s.turn}} 차례 · 무늬 ${SYM[s.suit]}${s.attack ? ` · ${s.attack}장 공격 중` : ''}`,
       pile: s.pile.slice(-7), pileCount: s.pile.length, deckCount: s.deck.length,
       table: [{ label: '낸 카드', cards: [top(s)] }, { label: `남은 더미 ${s.deck.length}`, cards: [{ back: 1 }] }],
       turn: s.over ? [] : [s.turn],

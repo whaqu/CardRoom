@@ -1,6 +1,7 @@
 'use strict';
 // 세븐 포커 (국내 방식): 4장 받아 1장 버리고 1장 공개 → 4·5·6구 공개, 7구 비공개. 베팅 5번.
-const { chance, rnd, log } = require('./common');
+const { log } = require('./common');
+const { decide, note } = require('./pokerbot');
 const poker = require('./poker');
 const { best } = poker;
 const { RV, START, HANDS_PER_LEVEL, BLINDS, alive, canAct, nextSeat, put, finish, legal, deck } = poker.kit;
@@ -13,7 +14,7 @@ function openScore(cs) {
   return n;
 }
 function deal(s) {
-  for (const p of s.p) Object.assign(p, { out: p.chips <= 0, folded: false, bet: 0, total: 0, cards: [], acted: false, last: '', ready: false });
+  for (const p of s.p) Object.assign(p, { out: p.chips <= 0, folded: false, bet: 0, total: 0, cards: [], acted: false, last: '', ready: false, rng: 1 });
   const inGame = s.p.filter(p => !p.out);
   if (inGame.length < 2) { s.over = true; return; }
   s.handNo++;
@@ -54,25 +55,6 @@ function advance(s) {
   nextStreet(s);
 }
 
-// 남이 모르는 카드는 보지 않고 승률 추정
-function equity(s, i, iters) {
-  const me = s.p[i];
-  const opps = s.p.filter((p, j) => j !== i && alive(p));
-  const seen = new Set(me.cards.map(c => c.id));
-  for (const p of s.p) for (const c of p.cards) if (c.up) seen.add(c.id);
-  const rest = deck().filter(c => !seen.has(c.id));
-  let w = 0;
-  for (let t = 0; t < iters; t++) {
-    let k = rest.length;
-    const draw = () => { const j = rnd(k); k--; const c = rest[j]; rest[j] = rest[k]; rest[k] = c; return c; };
-    const fill = cs => { const a = cs.slice(); while (a.length < 7) a.push(draw()); return best(a, true).score; };
-    const mine = fill(me.cards);
-    let lose = false, tie = 0;
-    for (const o of opps) { const x = fill(o.cards.filter(c => c.up)); if (x > mine) { lose = true; break; } if (x === mine) tie++; }
-    if (!lose) w += 1 / (tie + 1);
-  }
-  return w / iters;
-}
 // 3장의 잠재력 (버릴 카드 고르기)
 function keep(cs) {
   const v = cs.map(c => RV[c.r]).sort((a, b) => a - b);
@@ -104,13 +86,14 @@ module.exports = {
     }
     if (s.result || s.turn !== i) return '내 차례가 아니에요';
     const L = legal(s, i);
-    if (a.type === 'fold') { p.folded = true; p.last = '다이'; }
-    else if (a.type === 'call') { put(s, i, L.toCall); p.last = L.toCall ? (p.chips ? '콜' : '올인') : '체크'; }
+    if (a.type === 'fold') { note(s, i, 'fold'); p.folded = true; p.last = '다이'; }
+    else if (a.type === 'call') { note(s, i, 'call'); put(s, i, L.toCall); p.last = L.toCall ? (p.chips ? '콜' : '올인') : '체크'; }
     else if (a.type === 'raise') {
       if (!L.canRaise) return '레이즈할 수 없어요';
       const to = Math.floor(Number(a.amount));
       if (!(to >= L.min && to <= L.max && to > s.cur)) return '금액을 확인해 주세요';
       const size = to - s.cur, opened = s.cur > 0;
+      note(s, i, 'raise');
       put(s, i, to - p.bet);
       if (size >= s.minRaise) { s.minRaise = size; for (const q of s.p) q.acted = false; }
       s.cur = to;
@@ -130,20 +113,7 @@ module.exports = {
       const o = top.rest.slice().sort((a, b) => rank(a) - rank(b))[0]; // 페어가 아닌 낮은 카드를 공개
       return { type: 'choose', discard: top.d.id, open: o.id };
     }
-    const L = legal(s, i);
-    const opp = s.p.filter((q, j) => j !== i && alive(q)).length;
-    const eq = equity(s, i, 80);
-    const pot = s.p.reduce((a, q) => a + q.total, 0);
-    const odds = L.toCall / (pot + L.toCall || 1);
-    const strength = eq * (opp + 1);
-    const raise = f => ({ type: 'raise', amount: Math.max(L.min, Math.min(L.max, s.cur + Math.round(Math.max(s.bb, pot * f) / 5) * 5)) });
-    const big = L.toCall > p.chips * 0.4;
-    if (L.canRaise && ((strength > 1.6 && eq > 0.4 && chance(0.6)) || eq > 0.85) && (!big || eq > 0.65)) return raise(eq > 0.75 ? 0.5 : 0.25);
-    if (L.canRaise && !L.toCall && chance(0.08)) return raise(0.25);
-    if (!L.toCall) return { type: 'call' };
-    if (big && eq < 0.5) return { type: 'fold' };
-    if (eq >= odds + 0.03 || (s.street === 0 && L.toCall <= s.bb)) return { type: 'call' };
-    return chance(0.05) ? { type: 'call' } : { type: 'fold' };
+    return decide(s, i, legal(s, i));
   },
   view(s, i) {
     const res = s.result, me = s.p[i], mine = poker.made(me.folded ? [] : me.cards, true);

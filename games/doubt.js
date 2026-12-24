@@ -65,7 +65,7 @@ module.exports = {
     if (s.reveal) table.push({ label: s.reveal.lie ? '거짓말 적발!' : '진짜였어요', cards: s.reveal.cards });
     return {
       over: s.over || null,
-      message: s.phase === 'play' ? `{${s.turn}} 차례 · 선언할 숫자 ${need(s)}` : `{${s.last.by}}: "${s.last.rank} ${s.last.cards.length}장" 냈어요`,
+      message: s.over ? '게임 종료' : s.phase === 'play' ? `{${s.turn}} 차례 · 선언할 숫자 ${need(s)}` : `{${s.last.by}}: "${s.last.rank} ${s.last.cards.length}장" 냈어요`,
       pileCount: s.pile.length, reveal: s.reveal ? { lie: s.reveal.lie, cards: s.reveal.cards } : null,
       table, turn: s.over ? [] : s.phase === 'play' ? [s.turn] : [s.last.by],
       seats: s.p.map(h => ({ info: `${h.length}장` })),

@@ -57,11 +57,186 @@ var require_common = __commonJS({
   }
 });
 
+// games/pokerbot.js
+var require_pokerbot = __commonJS({
+  "games/pokerbot.js"(exports, module) {
+    "use strict";
+    var { rnd } = require_common(), RV = { 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, J: 11, Q: 12, K: 13, A: 14 }, SV = { S: 0, H: 1, D: 2, C: 3 }, P5 = 15 ** 5, P4 = 15 ** 4, P3 = 15 ** 3, P2 = 225, enc = (c) => RV[c.r] * 4 + SV[c.s], cnt = new Uint8Array(15), sc = new Uint8Array(4);
+    function strength(a, n, kr) {
+      cnt.fill(0), sc.fill(0);
+      let mask = 0;
+      for (let i = 0; i < n; i++) {
+        let r = a[i] >> 2;
+        cnt[r]++, sc[a[i] & 3]++, mask |= 1 << r;
+      }
+      let run = (m) => {
+        if (kr && (m & 16444) === 16444 && (m & 31744) !== 31744) return 13.5;
+        for (let h = 14; h >= 6; h--) if ((m >> h - 4 & 31) === 31) return h;
+        return (m & 16444) === 16444 ? 5 : 0;
+      }, fs = -1;
+      for (let k = 0; k < 4; k++) sc[k] >= 5 && (fs = k);
+      if (fs >= 0) {
+        let m = 0;
+        for (let i = 0; i < n; i++) (a[i] & 3) === fs && (m |= 1 << (a[i] >> 2));
+        let h = run(m);
+        if (h) return 8 * P5 + h * P4;
+      }
+      let q = 0, t1 = 0, t2 = 0, p1 = 0, p2 = 0;
+      for (let r = 14; r >= 2; r--) {
+        let c = cnt[r];
+        c === 4 ? q = q || r : c === 3 ? t1 ? t2 || (t2 = r) : t1 = r : c === 2 && (p1 ? p2 || (p2 = r) : p1 = r);
+      }
+      let kick = (x, y, k, base) => {
+        let v = 0, m = base;
+        for (let r = 14; r >= 2 && k; r--) cnt[r] && r !== x && r !== y && (v += r * m, m /= 15, k--);
+        return v;
+      };
+      if (q) return 7 * P5 + q * P4 + kick(q, 0, 1, P3);
+      if (t1 && (t2 || p1)) return 6 * P5 + t1 * P4 + Math.max(t2, p1) * P3;
+      if (fs >= 0) {
+        let v = 5 * P5, m = P4, k = 5;
+        for (let r = 14; r >= 2 && k; r--) for (let i = 0; i < n; i++) if (a[i] === r * 4 + fs) {
+          v += r * m, m /= 15, k--;
+          break;
+        }
+        return v;
+      }
+      let st = run(mask);
+      return st ? 4 * P5 + st * P4 : t1 ? 3 * P5 + t1 * P4 + kick(t1, 0, 2, P3) : p2 ? 2 * P5 + p1 * P4 + p2 * P3 + kick(p1, p2, 1, P2) : p1 ? P5 + p1 * P4 + kick(p1, 0, 3, P3) : kick(0, 0, 5, P4);
+    }
+    function promise(a, n, kr, left) {
+      if (n === 2) {
+        let x = Math.max(a[0] >> 2, a[1] >> 2), y = Math.min(a[0] >> 2, a[1] >> 2), gap = x - y;
+        return x === y ? 30 + x * 3 : x * 2 + y + ((a[0] & 3) === (a[1] & 3) ? 5 : 0) + (gap === 1 ? 4 : gap === 2 ? 2 : 0);
+      }
+      let v = strength(a, n, kr);
+      if (left && v < 4 * P5) {
+        let f = 0;
+        for (let k = 0; k < 4; k++) f = Math.max(f, sc[k]);
+        let w = 0, m = 0;
+        for (let r = 2; r <= 14; r++) cnt[r] && (m |= 1 << r);
+        m & 16384 && (m |= 2);
+        for (let h = 5; h <= 14; h++) {
+          let c = 0;
+          for (let k = 0; k < 5; k++) c += m >> h - k & 1;
+          c > w && (w = c);
+        }
+        f === 4 ? v += P5 * (left > 1 ? 1.5 : 0.9) : f === 3 && n <= 5 && (v += P5 * 0.5), w === 4 ? v += P5 * (left > 1 ? 1 : 0.6) : w === 3 && n <= 4 && (v += P5 * 0.3);
+      }
+      return v;
+    }
+    var fresh = () => ({ faced: 0, fold: 0, acts: 0, raise: 0 }), foldRate = (p) => {
+      let t = p.st || fresh();
+      return (t.fold + 2.2) / (t.faced + 6);
+    }, raiseRate = (p) => {
+      let t = p.st || fresh();
+      return (t.raise + 1.3) / (t.acts + 6);
+    };
+    function note(s, i, type) {
+      let p = s.p[i], t = p.st = p.st || fresh(), facing = Math.min(p.chips, s.cur - p.bet) > 0, fr = foldRate(p), rr = raiseRate(p);
+      t.acts++, facing && t.faced++, type === "fold" ? t.fold++ : type === "raise" ? (t.raise++, p.rng = Math.max(0.06, Math.min(0.85, rr * rr * 1.7), (p.rng || 1) * Math.min(0.9, Math.max(0.2, rr ** 0.75)))) : facing && (p.rng = Math.max(0.1, (p.rng || 1) * Math.max(0.45, 1 - fr) ** 0.8));
+    }
+    function setup(s, i) {
+      let kr = !!s.kr, me = s.p[i], board = s.board.map(enc), used = new Uint8Array(64), mine = me.cards.map(enc);
+      for (let c of mine.concat(board)) used[c] = 1;
+      let foes = s.p.map((p, j) => ({ p, j })).filter((x) => x.j !== i && !x.p.folded && !x.p.out).map((x) => ({ ...x, up: x.p.cards.filter((c) => c.up).map(enc) }));
+      for (let f of foes) for (let c of f.up) used[c] = 1;
+      if (kr) {
+        for (let p of s.p) if (p.folded) for (let c of p.cards) c.up && (used[enc(c)] = 1);
+      }
+      let rest = [];
+      for (let c = 8; c < 60; c++) used[c] || rest.push(c);
+      let left = kr ? 7 - me.cards.length : 5 - board.length;
+      for (let f of foes) {
+        let h = f.p.cards.length - f.up.length, base = f.up.concat(board), list = [];
+        for (let k = 0; k < 170; k++) {
+          let pick = [];
+          for (; pick.length < h; ) {
+            let c = rest[rnd(rest.length)];
+            pick.includes(c) || pick.push(c);
+          }
+          let all = kr || board.length ? base.concat(pick) : pick;
+          list.push({ pick, v: promise(all, all.length, kr, left) });
+        }
+        f.list = list.sort((a, b) => b.v - a.v);
+      }
+      return { kr, mine, board, rest, left, foes };
+    }
+    function equity(q, foes, ranges, iters) {
+      let { kr, mine, board, rest, left } = q, used = new Uint8Array(64), hand = new Array(7), touched = [], sims = foes.map((f, k) => ({ f, top: Math.max(6, Math.round(f.list.length * ranges[k])) })), take = () => {
+        let c;
+        do
+          c = rest[rnd(rest.length)];
+        while (used[c]);
+        return used[c] = 1, touched.push(c), c;
+      }, w = 0;
+      for (let t = 0; t < iters; t++) {
+        touched.length = 0;
+        let hid = [];
+        for (let x of sims) {
+          let pick = null;
+          for (let tr = 0; tr < 8; tr++) {
+            let g = x.f.list[rnd(rnd(100) < 12 ? x.f.list.length : x.top)].pick;
+            if (g.every((c) => !used[c])) {
+              pick = g;
+              break;
+            }
+          }
+          if (pick)
+            for (let c of pick)
+              used[c] = 1, touched.push(c);
+          else {
+            pick = [];
+            for (let k = x.f.list[0].pick.length; k--; ) pick.push(take());
+          }
+          hid.push(pick);
+        }
+        let lose = !1, tie = 0, n = 0, shared = kr ? null : board.slice();
+        if (!kr) for (; shared.length < 5; ) shared.push(take());
+        for (let c of mine) hand[n++] = c;
+        if (kr) for (; n < 7; ) hand[n++] = take();
+        else for (let c of shared) hand[n++] = c;
+        let my = strength(hand, 7, kr);
+        for (let k = 0; k < sims.length && !lose; k++) {
+          n = 0;
+          for (let c of hid[k]) hand[n++] = c;
+          for (let c of kr ? sims[k].f.up : shared) hand[n++] = c;
+          for (; n < 7; ) hand[n++] = take();
+          let v = strength(hand, 7, kr);
+          v > my ? lose = !0 : v === my && tie++;
+        }
+        lose || (w += 1 / (tie + 1));
+        for (let c of touched) used[c] = 0;
+      }
+      return w / iters;
+    }
+    function decide(s, i, L) {
+      let p = s.p[i], q = setup(s, i), foes = q.foes, pot = s.p.reduce((a, x) => a + x.total, 0), rng = foes.map((f) => f.p.rng || 1), eq = equity(q, foes, rng, 420), R = q.left ? 0.93 : 1, risk = (c) => 0.05 * c * (c / p.chips || 0), opts = [];
+      if (L.toCall ? (opts.push({ a: { type: "fold" }, ev: 0 }), opts.push({ a: { type: "call" }, ev: eq * R * (pot + L.toCall) - L.toCall - risk(L.toCall) })) : opts.push({ a: { type: "call" }, ev: eq * pot * R }), L.canRaise) {
+        let base = pot + L.toCall, tried = /* @__PURE__ */ new Set(), sizes = [0.4, 0.7, 1.1];
+        (p.chips < base * 2.2 || eq > 0.8) && sizes.push(9);
+        for (let z of sizes) {
+          let to = z === 9 ? L.max : Math.max(L.min, Math.min(L.max, s.cur + Math.round(Math.max(s.bb, base * z) / 5) * 5));
+          if (tried.has(to) || to <= s.cur) continue;
+          tried.add(to);
+          let cost = to - p.bet, x = (to - s.cur) / base, pf = foes.map((f) => f.p.chips ? Math.max(0.02, Math.min(0.88, foldRate(f.p) * (0.5 + 0.75 * Math.min(1.6, x)) * (0.55 + 0.45 * Math.min(1, f.p.rng || 1)))) : 0), fe = pf.reduce((a, b) => a * b, 1), order = foes.map((f, k) => k).sort((a, b) => pf[a] - pf[b]), nc = Math.max(1, Math.round(pf.reduce((a, b) => a + 1 - b, 0))), callers = order.slice(0, nc), eqc = equity(q, callers.map((k) => foes[k]), callers.map((k) => rng[k] * (1 - pf[k])), 240), add = callers.reduce((a, k) => a + Math.min(foes[k].p.chips, to - foes[k].p.bet), 0), stake = Math.min(cost, Math.max(...callers.map((k) => foes[k].p.chips + foes[k].p.bet)) - p.bet);
+          opts.push({ a: { type: "raise", amount: to }, ev: fe * pot + (1 - fe) * (eqc * (q.left ? 0.97 : 1) * (pot + stake + add) - stake) - risk(stake) });
+        }
+      }
+      let top = Math.max(...opts.map((o) => o.ev)), heat = Math.max(1, pot * 0.035), w = opts.map((o) => Math.exp((o.ev - top) / heat)), sum = w.reduce((a, b) => a + b, 0), r = rnd(1e6) / 1e6 * sum;
+      for (let k = 0; k < opts.length; k++)
+        if (r -= w[k], r <= 0) return opts[k].a;
+      return opts[0].a;
+    }
+    module.exports = { decide, note, strength, enc };
+  }
+});
+
 // games/poker.js
 var require_poker = __commonJS({
   "games/poker.js"(exports, module) {
     "use strict";
-    var { shuffle, chance, rnd, log, SUITS } = require_common(), RV = { 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, J: 11, Q: 12, K: 13, A: 14 }, NAMES = ["하이카드", "원 페어", "투 페어", "트리플", "스트레이트", "플러시", "풀하우스", "포카드", "스트레이트 플러시"], START = 1e3, HANDS_PER_LEVEL = 8, BLINDS = [10, 15, 25, 40, 60, 100, 150, 250, 400];
+    var { shuffle, log, SUITS } = require_common(), { decide, note } = require_pokerbot(), RV = { 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, J: 11, Q: 12, K: 13, A: 14 }, NAMES = ["하이카드", "원 페어", "투 페어", "트리플", "스트레이트", "플러시", "풀하우스", "포카드", "스트레이트 플러시"], START = 1e3, HANDS_PER_LEVEL = 8, BLINDS = [10, 15, 25, 40, 60, 100, 150, 250, 400];
     function score5(cs, kr) {
       let v = cs.map((c) => RV[c.r]).sort((a, b) => b - a), flush = cs.every((c) => c.s === cs[0].s), cnt = {};
       for (let x of v) cnt[x] = (cnt[x] || 0) + 1;
@@ -118,7 +293,7 @@ var require_poker = __commonJS({
       return amt = Math.min(amt, p.chips), p.chips -= amt, p.bet += amt, p.total += amt, amt;
     }
     function deal(s) {
-      for (let p of s.p) Object.assign(p, { out: p.chips <= 0, folded: !1, bet: 0, total: 0, cards: [], acted: !1, last: "" });
+      for (let p of s.p) Object.assign(p, { out: p.chips <= 0, folded: !1, bet: 0, total: 0, cards: [], acted: !1, last: "", rng: 1 });
       let inGame = s.p.filter((p) => !p.out);
       if (inGame.length < 2) {
         s.over = !0;
@@ -182,29 +357,6 @@ var require_poker = __commonJS({
       let p = s.p[i], toCall = Math.min(p.chips, s.cur - p.bet), max = p.bet + p.chips, min = Math.min(max, s.cur + s.minRaise), others = s.p.some((q, j) => j !== i && canAct(q));
       return { toCall, min, max, canRaise: !p.acted && p.chips > toCall && others };
     }
-    function equity(hole, board, opp, iters) {
-      let known = new Set(hole.concat(board).map((c) => c.id)), rest = deck().filter((c) => !known.has(c.id)), w = 0;
-      for (let t = 0; t < iters; t++) {
-        let k = rest.length, draw = () => {
-          let j = rnd(k);
-          k--;
-          let c = rest[j];
-          return rest[j] = rest[k], rest[k] = c, c;
-        }, b = board.slice();
-        for (; b.length < 5; ) b.push(draw());
-        let mine = best2(hole.concat(b)).score, lose = !1, tie = 0;
-        for (let o = 0; o < opp; o++) {
-          let x = best2([draw(), draw()].concat(b)).score;
-          if (x > mine) {
-            lose = !0;
-            break;
-          }
-          x === mine && tie++;
-        }
-        lose || (w += 1 / (tie + 1));
-      }
-      return w / iters;
-    }
     module.exports = {
       key: "poker",
       title: "텍사스 홀덤",
@@ -227,15 +379,15 @@ var require_poker = __commonJS({
         if (s.result || s.turn !== i) return "내 차례가 아니에요";
         let p = s.p[i], L = legal(s, i);
         if (a.type === "fold")
-          p.folded = !0, p.last = "폴드";
+          note(s, i, "fold"), p.folded = !0, p.last = "폴드";
         else if (a.type === "call")
-          put(s, i, L.toCall), p.last = L.toCall ? p.chips ? "콜" : "올인" : "체크";
+          note(s, i, "call"), put(s, i, L.toCall), p.last = L.toCall ? p.chips ? "콜" : "올인" : "체크";
         else if (a.type === "raise") {
           if (!L.canRaise) return "레이즈할 수 없어요";
           let to = Math.floor(Number(a.amount));
           if (!(to >= L.min && to <= L.max && to > s.cur)) return "금액을 확인해 주세요";
           let size = to - s.cur, opened = s.cur > 0;
-          if (put(s, i, to - p.bet), size >= s.minRaise) {
+          if (note(s, i, "raise"), put(s, i, to - p.bet), size >= s.minRaise) {
             s.minRaise = size;
             for (let q of s.p) q.acted = !1;
           }
@@ -244,8 +396,7 @@ var require_poker = __commonJS({
         return p.acted = !0, log(s, `{${i}} ${p.last}${a.type === "fold" || p.last === "체크" ? "" : " " + p.bet}`), advance(s), null;
       },
       bot(s, i) {
-        let p = s.p[i], L = legal(s, i), opp = s.p.filter((q, j) => j !== i && alive(q)).length, eq = equity(p.cards, s.board, opp, s.board.length ? 250 : 180), pot = s.p.reduce((a, q) => a + q.total, 0), odds = L.toCall / (pot + L.toCall || 1), strength = eq * (opp + 1), raise = (f) => ({ type: "raise", amount: Math.max(L.min, Math.min(L.max, s.cur + Math.round(Math.max(s.bb * 2, pot * f) / 5) * 5)) }), big = L.toCall > p.chips * 0.4;
-        return L.canRaise && (strength > 1.55 && eq > 0.4 && chance(0.7) || eq > 0.85) && (!big || eq > 0.65) ? raise(eq > 0.75 ? 1 : 0.6) : L.canRaise && !L.toCall && chance(0.1) ? raise(0.5) : L.toCall ? big && eq < 0.5 ? { type: "fold" } : eq >= odds + 0.04 || L.toCall <= s.bb && strength > 0.7 ? { type: "call" } : chance(0.06) ? { type: "call" } : { type: "fold" } : { type: "call" };
+        return decide(s, i, legal(s, i));
       },
       view(s, i) {
         let res = s.result, me = s.p[i], mine = made(me.folded || !me.cards.length ? [] : me.cards.concat(s.board)), reveal = (j) => j === i || res && res.showdown && alive(s.p[j]) || !res && s.p.filter(canAct).length < 2 && alive(s.p[j]) && s.p.every((q) => !canAct(q) || q.bet >= s.cur), L = !res && s.turn === i ? legal(s, i) : null;
@@ -454,7 +605,7 @@ var require_doubt = __commonJS({
         let mine = !s.over && s.phase === "play" && s.turn === i, chal = !s.over && s.phase === "challenge" && s.last.by !== i && !s.passed.includes(i), table = [{ label: `더미 ${s.pile.length}장`, cards: s.pile.length ? [{ back: 1 }] : [] }];
         return s.reveal && table.push({ label: s.reveal.lie ? "거짓말 적발!" : "진짜였어요", cards: s.reveal.cards }), {
           over: s.over || null,
-          message: s.phase === "play" ? `{${s.turn}} 차례 · 선언할 숫자 ${need(s)}` : `{${s.last.by}}: "${s.last.rank} ${s.last.cards.length}장" 냈어요`,
+          message: s.over ? "게임 종료" : s.phase === "play" ? `{${s.turn}} 차례 · 선언할 숫자 ${need(s)}` : `{${s.last.by}}: "${s.last.rank} ${s.last.cards.length}장" 냈어요`,
           pileCount: s.pile.length,
           reveal: s.reveal ? { lie: s.reveal.lie, cards: s.reveal.cards } : null,
           table,
@@ -555,7 +706,7 @@ var require_color = __commonJS({
         let choose = COLORS.map((c) => ({ label: KN[c], value: c }));
         return {
           over: s.over || null,
-          message: `{${s.turn}} 차례 · 지금 색 ${KN[s.color]} · ${s.dir > 0 ? "↻" : "↺"}`,
+          message: s.over ? "게임 종료" : `{${s.turn}} 차례 · 지금 색 ${KN[s.color]} · ${s.dir > 0 ? "↻" : "↺"}`,
           pile: s.pile.slice(-7),
           pileCount: s.pile.length,
           deckCount: s.deck.length,
@@ -648,7 +799,7 @@ var require_onecard = __commonJS({
         let mine = !s.over && s.turn === i, choose = SUITS.map((x) => ({ label: SYM[x], value: x }));
         return {
           over: s.over || null,
-          message: `{${s.turn}} 차례 · 무늬 ${SYM[s.suit]}${s.attack ? ` · ${s.attack}장 공격 중` : ""}`,
+          message: s.over ? "게임 종료" : `{${s.turn}} 차례 · 무늬 ${SYM[s.suit]}${s.attack ? ` · ${s.attack}장 공격 중` : ""}`,
           pile: s.pile.slice(-7),
           pileCount: s.pile.length,
           deckCount: s.deck.length,
@@ -669,7 +820,7 @@ var require_onecard = __commonJS({
 var require_seven = __commonJS({
   "games/seven.js"(exports, module) {
     "use strict";
-    var { chance, rnd, log } = require_common(), poker2 = require_poker(), { best: best2 } = poker2, { RV, START, HANDS_PER_LEVEL, BLINDS, alive, canAct, nextSeat, put, finish, legal, deck } = poker2.kit;
+    var { log } = require_common(), { decide, note } = require_pokerbot(), poker2 = require_poker(), { best: best2 } = poker2, { RV, START, HANDS_PER_LEVEL, BLINDS, alive, canAct, nextSeat, put, finish, legal, deck } = poker2.kit;
     function openScore(cs) {
       let cnt = {};
       for (let c of cs) cnt[RV[c.r]] = (cnt[RV[c.r]] || 0) + 1;
@@ -678,7 +829,7 @@ var require_seven = __commonJS({
       return n;
     }
     function deal(s) {
-      for (let p of s.p) Object.assign(p, { out: p.chips <= 0, folded: !1, bet: 0, total: 0, cards: [], acted: !1, last: "", ready: !1 });
+      for (let p of s.p) Object.assign(p, { out: p.chips <= 0, folded: !1, bet: 0, total: 0, cards: [], acted: !1, last: "", ready: !1, rng: 1 });
       let inGame = s.p.filter((p) => !p.out);
       if (inGame.length < 2) {
         s.over = !0;
@@ -720,33 +871,6 @@ var require_seven = __commonJS({
       }
       nextStreet(s);
     }
-    function equity(s, i, iters) {
-      let me = s.p[i], opps = s.p.filter((p, j) => j !== i && alive(p)), seen = new Set(me.cards.map((c) => c.id));
-      for (let p of s.p) for (let c of p.cards) c.up && seen.add(c.id);
-      let rest = deck().filter((c) => !seen.has(c.id)), w = 0;
-      for (let t = 0; t < iters; t++) {
-        let k = rest.length, draw = () => {
-          let j = rnd(k);
-          k--;
-          let c = rest[j];
-          return rest[j] = rest[k], rest[k] = c, c;
-        }, fill = (cs) => {
-          let a = cs.slice();
-          for (; a.length < 7; ) a.push(draw());
-          return best2(a, !0).score;
-        }, mine = fill(me.cards), lose = !1, tie = 0;
-        for (let o of opps) {
-          let x = fill(o.cards.filter((c) => c.up));
-          if (x > mine) {
-            lose = !0;
-            break;
-          }
-          x === mine && tie++;
-        }
-        lose || (w += 1 / (tie + 1));
-      }
-      return w / iters;
-    }
     function keep(cs) {
       let v = cs.map((c) => RV[c.r]).sort((a, b) => a - b), pairs = 3 - new Set(v).size, suited = cs.every((c) => c.s === cs[0].s) ? 40 : new Set(cs.map((c) => c.s)).size === 2 ? 8 : 0, run = pairs === 0 && v[2] - v[0] <= 4 ? 24 - (v[2] - v[0]) * 3 : 0;
       return pairs * 80 + suited + run + v.reduce((a, b) => a + b, 0) / 3;
@@ -776,15 +900,15 @@ var require_seven = __commonJS({
         if (s.result || s.turn !== i) return "내 차례가 아니에요";
         let L = legal(s, i);
         if (a.type === "fold")
-          p.folded = !0, p.last = "다이";
+          note(s, i, "fold"), p.folded = !0, p.last = "다이";
         else if (a.type === "call")
-          put(s, i, L.toCall), p.last = L.toCall ? p.chips ? "콜" : "올인" : "체크";
+          note(s, i, "call"), put(s, i, L.toCall), p.last = L.toCall ? p.chips ? "콜" : "올인" : "체크";
         else if (a.type === "raise") {
           if (!L.canRaise) return "레이즈할 수 없어요";
           let to = Math.floor(Number(a.amount));
           if (!(to >= L.min && to <= L.max && to > s.cur)) return "금액을 확인해 주세요";
           let size = to - s.cur, opened = s.cur > 0;
-          if (put(s, i, to - p.bet), size >= s.minRaise) {
+          if (note(s, i, "raise"), put(s, i, to - p.bet), size >= s.minRaise) {
             s.minRaise = size;
             for (let q of s.p) q.acted = !1;
           }
@@ -803,8 +927,7 @@ var require_seven = __commonJS({
           let rank = (c) => (top.rest.filter((y) => y.r === c.r).length > 1 ? 100 : 0) + RV[c.r], o = top.rest.slice().sort((a, b) => rank(a) - rank(b))[0];
           return { type: "choose", discard: top.d.id, open: o.id };
         }
-        let L = legal(s, i), opp = s.p.filter((q, j) => j !== i && alive(q)).length, eq = equity(s, i, 80), pot = s.p.reduce((a, q) => a + q.total, 0), odds = L.toCall / (pot + L.toCall || 1), strength = eq * (opp + 1), raise = (f) => ({ type: "raise", amount: Math.max(L.min, Math.min(L.max, s.cur + Math.round(Math.max(s.bb, pot * f) / 5) * 5)) }), big = L.toCall > p.chips * 0.4;
-        return L.canRaise && (strength > 1.6 && eq > 0.4 && chance(0.6) || eq > 0.85) && (!big || eq > 0.65) ? raise(eq > 0.75 ? 0.5 : 0.25) : L.canRaise && !L.toCall && chance(0.08) ? raise(0.25) : L.toCall ? big && eq < 0.5 ? { type: "fold" } : eq >= odds + 0.03 || s.street === 0 && L.toCall <= s.bb ? { type: "call" } : chance(0.05) ? { type: "call" } : { type: "fold" } : { type: "call" };
+        return decide(s, i, legal(s, i));
       },
       view(s, i) {
         let res = s.result, me = s.p[i], mine = poker2.made(me.folded ? [] : me.cards, !0), L = !res && s.turn === i ? legal(s, i) : null, show = (p, j) => j === i || res && res.showdown && alive(p);

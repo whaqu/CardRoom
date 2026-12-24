@@ -46,6 +46,48 @@ function beep(f, d = .07, v = .05, delay = 0) {
 }
 const sfx = { deal: () => beep(280, .05), chip: () => { beep(1400, .04, .03); beep(1900, .05, .02, .04); }, turn: () => { beep(660, .12); beep(880, .16, .05, .1); }, win: () => [523, 659, 784, 1047].forEach((f, i) => beep(f, .25, .06, i * .11)) };
 
+/* ---------- 배경음악: 세 곡을 차례로 ---------- */
+const TRACKS = [['late-night', '늦은 밤'], ['velvet-room', '벨벳 룸'], ['last-card', '마지막 카드']];
+const Music = {
+  on: store('localStorage', 'cr-music') !== '0', vol: +(store('localStorage', 'cr-vol') ?? 40), i: (+store('localStorage', 'cr-track') || 0) % TRACKS.length, el: null, gain: null, fails: 0,
+  level() { return (this.vol / 100) ** 1.6; },
+  // 브라우저는 화면을 한 번 누른 뒤에만 소리를 허용함
+  play() {
+    if (!this.on || document.hidden || !ac) return;
+    if (!this.el) {
+      this.el = new Audio(); this.el.preload = 'auto';
+      this.el.onended = () => this.next();
+      this.el.onplaying = () => { this.fails = 0; };
+      this.el.onerror = () => { if (++this.fails < TRACKS.length) this.next(); };
+      try { this.gain = ac.createGain(); ac.createMediaElementSource(this.el).connect(this.gain).connect(ac.destination); } catch { this.gain = null; } // 아이폰은 el.volume이 안 먹혀 gain으로 조절
+      this.load();
+    }
+    this.setVol(); this.el.play().catch(() => {});
+  },
+  load() { this.el.src = `music/${TRACKS[this.i][0]}.mp3`; },
+  setVol() { if (this.gain) this.gain.gain.setTargetAtTime(this.level(), ac.currentTime, .05); else if (this.el) this.el.volume = this.level(); },
+  pick(i) { this.i = (i + TRACKS.length) % TRACKS.length; store('localStorage', 'cr-track', this.i); if (this.el) this.load(); this.play(); soundSheet(true); },
+  next() { this.pick(this.i + 1); },
+  toggle(on) { this.on = on; store('localStorage', 'cr-music', on ? '1' : '0'); if (on) this.play(); else this.el?.pause(); },
+};
+addEventListener('click', () => { try { ac = ac || new AudioContext(); ac.resume(); } catch {} if (!Music.el || Music.el.paused) Music.play(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) Music.el?.pause(); else if (Music.el) { ac?.resume(); Music.play(); } });
+const quiet = () => muted && !Music.on;
+function soundSheet(refresh) {
+  if (refresh && !$('#modal .sound')) return;
+  modal(`<div class="sound"><h3>소리</h3>
+    <div class="line"><span>배경음악</span><button class="sw ${Music.on ? 'on' : ''}" id="mus" role="switch" aria-checked="${Music.on}" aria-label="배경음악"></button></div>
+    <div class="tracks">${TRACKS.map((t, i) => `<button class="${Music.on && i === Music.i ? 'sel' : ''}" data-track="${i}"><i>${i + 1}</i>${t[1]}</button>`).join('')}</div>
+    <div class="line"><span>음악 크기</span><input type="range" id="vol" min="5" max="100" value="${Music.vol}" aria-label="음악 크기"></div>
+    <div class="line"><span>효과음</span><button class="sw ${muted ? '' : 'on'}" id="fxs" role="switch" aria-checked="${!muted}" aria-label="효과음"></button></div></div>`, m => {
+    const icon = () => { const b = $('#snd'); if (b) b.innerHTML = quiet() ? ICON.off : ICON.on; };
+    $('#mus', m).onclick = () => { Music.toggle(!Music.on); icon(); soundSheet(true); };
+    $('#fxs', m).onclick = () => { muted = !muted; store('localStorage', 'muted', muted ? '1' : '0'); icon(); soundSheet(true); };
+    $('#vol', m).oninput = e => { Music.vol = +e.target.value; store('localStorage', 'cr-vol', Music.vol); Music.setVol(); };
+    m.querySelectorAll('[data-track]').forEach(b => b.onclick = () => { Music.on = true; store('localStorage', 'cr-music', '1'); icon(); Music.pick(+b.dataset.track); });
+  });
+}
+
 /* ---------- 계정 ---------- */
 const sbHeaders = () => ({ apikey: SB.key, Authorization: `Bearer ${SB.key}`, 'Content-Type': 'application/json' });
 async function rpc(fn, args) {
@@ -184,7 +226,7 @@ function home() {
     color: card({ c: 'B', v: '7' }) + card({ c: 'R', v: 'rev' }), onecard: card({ r: '7', s: 'C' }) + card({ r: 'JK', s: 'R' }),
   };
   $('#app').innerHTML = `<div class="scroll"><div class="wrap home">
-    <div class="side-a"><div class="brand"><h1>CardRoom</h1></div>
+    <div class="side-a"><div class="brand"><h1>CardRoom</h1><button class="small ghost ico" id="snd" aria-label="소리">${quiet() ? ICON.off : ICON.on}</button></div>
     ${account}
     ${token ? '' : '<button class="rankbtn" id="rank">랭킹보드<span>승패 순위 보기</span></button>'}</div>
     <div class="games">
@@ -211,6 +253,7 @@ function home() {
   $('#make').onclick = need(() => send({ t: 'create', game: chosen(), size: sizeNow(), rounds: roundsNow() }));
   $('#solo').onclick = need(() => { const k = sizeNow(); send({ t: 'create', game: chosen(), size: k, rounds: roundsNow() }); for (let i = 1; i < k; i++) send({ t: 'addBot' }); send({ t: 'start' }); });
   $('#join').onclick = need(() => send({ t: 'join', code: $('#code').value }));
+  $('#snd').onclick = () => soundSheet();
   $('#tut').onclick = () => Tutorial.start();
   $('#ranks').onclick = () => Tutorial.ranks(pokerKind === 'seven' ? RULES.seven : '');
   $('#rank').onclick = () => ranking();
@@ -255,7 +298,7 @@ const scoreText = () => room.series?.score && room.series.total > 1 ? `<small>${
 const names = list => list.map(i => esc(room.players[i].name)).join(', ');
 function header(sub) {
   return `<header><button class="small ghost ico" id="leave" aria-label="나가기">${ICON.back}</button><div class="title">${esc(room.title)}<small>${sub}</small></div>
-  <button class="small ghost" id="help">${isPoker(room.game) ? '족보' : '규칙'}</button><button class="small ghost ico" id="snd" aria-label="${muted ? '소리 켜기' : '소리 끄기'}">${muted ? ICON.off : ICON.on}</button></header>`;
+  <button class="small ghost" id="help">${isPoker(room.game) ? '족보' : '규칙'}</button><button class="small ghost ico" id="snd" aria-label="소리">${quiet() ? ICON.off : ICON.on}</button></header>`;
 }
 function bindHeader() {
   $('#leave').onclick = () => {
@@ -263,7 +306,7 @@ function bindHeader() {
     modal(`<h3>게임에서 나갈까요?</h3><p class="muted">내 자리는 AI가 이어받아요.</p><button class="danger" id="yes">나가기</button>`, m => $('#yes', m).onclick = () => { m.hidden = true; send({ t: 'leave' }); });
   };
   $('#help').onclick = () => isPoker(room.game) ? Tutorial.ranks(room.game === 'seven' ? RULES.seven : '') : modal(`<h3>${esc(room.title)} 규칙</h3><p>${RULES[room.game]}</p>`);
-  $('#snd').onclick = () => { muted = !muted; store('localStorage', 'muted', muted ? '1' : '0'); render(); };
+  $('#snd').onclick = () => soundSheet();
 }
 const overButtons = () => room.me === room.host
   ? `<button class="primary" id="again" ${room.allReady ? '' : 'disabled'}>${room.allReady ? '한 판 더' : '친구 준비 대기'}</button><button id="tolobby">대기실로</button>`
@@ -488,7 +531,7 @@ function generic() {
   const mini = !bj && H >= (wide ? 560 : 700);
   const seat = i => { const s = v.seats[i], cnt = parseInt(s.info) || 0; return `<div class="seat ${v.turn.includes(i) ? 'turn' : ''} ${v.over?.winners.includes(i) ? 'winner' : ''}" data-seat="${i}">
     ${s.cards ? `<div class="cards">${s.cards.map((c, j) => card(c, fresh(`o:${i}:${j}:${c.id || 'b'}`))).join('')}</div>` : mini ? `<div class="cards mini">${Array.from({ length: Math.min(7, cnt) }, (_, k, m = Math.min(7, cnt)) => `<div class="card back" style="transform:rotate(${(k - (m - 1) / 2) * 7}deg)"></div>`).join('')}</div>` : ''}<div class="plate"><b>${esc(room.players[i].name)}</b><span>${esc(s.info)}</span></div>${s.bet ? `<div class="obet">${chipStack(s.bet)}${s.bet}</div>` : ''}${s.tag ? `<em class="tag">${esc(s.tag)}</em>` : ''}</div>`; };
-  const hw = wide ? clamp(38, Math.min(H * .155, W * .085), 104) : clamp(38, Math.min(H * .088, W * .165), 100);
+  const hw = wide ? clamp(38, Math.min(H * .142, W * .085), 100) : clamp(38, Math.min(H * .088, W * .165), 100);
   $('#app').style.setProperty('--hw', Math.round(bj ? hw * 1.15 : hw) + 'px');
   const mySeat = v.seats[room.me];
   $('#app').innerHTML = `<div class="game cards-game ${bj ? 'g-bj' : ''}">
@@ -526,7 +569,9 @@ function tableHtml(v) {
 }
 function wheelGeo() {
   const w = $('.wheel'), n = w ? w.children.length : 0, cw = w?.firstElementChild?.offsetWidth || 60;
-  const R = Math.max(cw * 7.2, w ? w.clientWidth * 1.05 : 400), px = cw * (n > 12 ? 1.08 : 1.32), step = px / R * 180 / Math.PI;
+  // 바깥 카드의 아랫부분이 잘리지 않을 만큼만 둥글게
+  const room_ = w?.firstElementChild ? Math.max(8, w.clientHeight - w.firstElementChild.offsetTop - w.firstElementChild.offsetHeight - cw * .12) : 40;
+  const R = Math.max(cw * 7.2, w ? w.clientWidth * 1.05 : 400, w ? (w.clientWidth * .44) ** 2 / (2 * room_) : 0), px = cw * (n > 12 ? 1.08 : 1.32), step = px / R * 180 / Math.PI;
   return { w, n, step, R, wrap: n >= 7, px };
 }
 function layWheel() {
@@ -680,19 +725,55 @@ function countdown() {
   tick(); countT = setInterval(tick, 500);
 }
 
+/* ---------- 판이 끝났을 때 잠깐 보여주는 결과 ---------- */
+let resultTimers = [];
+function closeResult() { resultTimers.forEach(clearTimeout); resultTimers = []; $('.result')?.remove(); }
+function resultCard() {
+  const v = room.view, p = v.poker, res = p?.result, final = !!(v.over?.final || (v.over && room.series?.end));
+  const winners = final || !res ? v.over.winners : res.winners.map(w => w.i);
+  const mine = winners.includes(room.me);
+  const title = !winners.length ? '게임 종료' : mine ? (winners.length > 1 ? '공동 승리' : final ? '최종 우승' : '승리') : `${names(winners)} ${final ? '최종 우승' : '승리'}`;
+  let rows;
+  if (res && !final) rows = res.winners.map(w => [w.i, `+${w.amt.toLocaleString()}`, w.name]);
+  else {
+    const score = p ? p.seats.map(s => s.chips) : room.series?.score;
+    rows = score ? score.map((n, i) => [i, p ? n.toLocaleString() : `${n}승`, '', n]).sort((a, b) => b[3] - a[3])
+      : v.seats.map((s, i) => [i, s.info, s.tag && /[^0-9]/.test(s.tag) ? s.tag : '']);
+  }
+  const el = document.createElement('div');
+  el.className = `result ${mine ? 'win' : ''} ${final ? 'final' : ''}`;
+  el.innerHTML = `<div role="status"><small>${final ? '최종 결과' : '이번 판 결과'}</small><h2>${title}</h2>${rows.map(([i, a, b]) => `<p class="${winners.includes(i) ? 'top' : ''}"><b>${esc(room.players[i].name)}</b><span>${esc(b || '')}</span><em>${esc(a)}</em></p>`).join('')}</div>`;
+  return el;
+}
+function showResult() {
+  closeResult();
+  const code = room.code, final = !!(room.view.over?.final || (room.view.over && room.series?.end));
+  const open = () => {
+    if (!room || room.code !== code || !(room.view.poker?.result || room.view.over)) return;
+    if ($('.banner')) return resultTimers.push(setTimeout(open, 300)); // 족보 배너가 지나간 뒤에
+    const el = resultCard(); document.body.append(el);
+    el.firstChild.onclick = closeResult;
+    resultTimers.push(setTimeout(() => el.classList.add('bye'), final ? 4600 : 2300), setTimeout(closeResult, final ? 5000 : 2600));
+  };
+  resultTimers.push(setTimeout(open, 800));
+}
+
 function render() {
-  if (!room) return home();
-  if (!room.started) { seen.clear(); prev = null; return lobby(); }
+  if (!room) { closeResult(); return home(); }
+  if (!room.started) { closeResult(); seen.clear(); prev = null; return lobby(); }
   const v = room.view, p = v.poker;
   const myTurn = p ? !!p.legal : !!(v.select || (v.buttons.length && v.turn.includes(room.me)));
   const resKey = p?.result ? `${room.code}:${p.handNo}` : v.over ? `${room.code}:over` : '';
   if (resKey && resKey !== resultSeen) { if ((p?.result?.winners || []).some(w => w.i === room.me) || v.over?.winners.includes(room.me)) sfx.win(); else sfx.chip(); }
   else if (myTurn && !lastTurn) { sfx.turn(); navigator.vibrate?.(60); }
   else sfx[p ? 'chip' : 'deal']();
+  const ended = resKey && resKey !== resultSeen;
+  if (!resKey) closeResult();
   resultSeen = resKey; lastTurn = myTurn;
   const moves = p ? p.seats.map((x, i) => i !== room.me && /레이즈|올인|벳/.test(x.last) ? `${room.code}:${p.handNo}:${p.street ?? p.board.length}:${i}:${x.bet}:${x.last}` : '').filter(Boolean) : [];
   const hit = moves.filter(k => !seen.has(k)); hit.forEach(k => seen.add(k));
   if (p) { if (!p.legal) raiseOpen = false; poker(); if (hit.length && !resKey) shake(hit.some(k => k.endsWith('올인'))); checkBanner(p); } else generic();
+  if (ended && !Tutorial.on) showResult();
 }
 let resizeT;
 addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { layout(); if (room?.started) room.view.poker ? poker() : generic(); }, 60); });

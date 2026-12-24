@@ -79,7 +79,7 @@ module.exports = {
     const choose = COLORS.map(c => ({ label: KN[c], value: c }));
     return {
       over: s.over || null,
-      message: `{${s.turn}} 차례 · 지금 색 ${KN[s.color]} · ${s.dir > 0 ? '↻' : '↺'}`,
+      message: s.over ? '게임 종료' : `{${s.turn}} 차례 · 지금 색 ${KN[s.color]} · ${s.dir > 0 ? '↻' : '↺'}`,
       pile: s.pile.slice(-7), pileCount: s.pile.length, deckCount: s.deck.length,
       table: [{ label: '낸 카드', cards: [top(s)] }, { label: `남은 더미 ${s.deck.length}`, cards: [{ back: 1 }] }],
       accent: s.color, turn: s.over ? [] : [s.turn],

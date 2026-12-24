@@ -86,6 +86,19 @@ header .title small{color:var(--dim);font-family:system-ui;font-weight:400;margi
 .pile b{position:absolute;left:68px;top:2px;background:#000d;color:var(--gold);border-radius:999px;padding:0 10px;font-size:1.000rem;white-space:nowrap}
 .shake{animation:shake .22s}.shake-big{animation:shakebig .55s}
 @keyframes land{from{transform:translateY(-70px) scale(1.7);opacity:.4}}
+/* 판 결과: 잠깐 떴다가 사라짐. 카드 밖은 그대로 누를 수 있음 */
+.result{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;pointer-events:none;padding:16px;transition:opacity .35s}
+.result.bye{opacity:0}
+.result>div{pointer-events:auto;width:min(21rem,100%);max-height:100%;overflow-y:auto;background:linear-gradient(180deg,#222f29,#151d1a);border:1px solid var(--line);border-radius:1.2rem;padding:1rem 1.1rem;box-shadow:0 18px 50px #000c;text-align:center;animation:pop .3s ease-out}
+.result.win>div,.result.final>div{border-color:var(--gold)}
+.result small{color:var(--dim)}
+.result h2{margin:.15rem 0 .6rem;font-family:var(--serif);font-size:1.7rem}
+.result.win h2,.result.final h2{color:#f3d58f}
+.result p{display:flex;align-items:center;gap:.5rem;margin:.2rem 0;padding:.3rem .7rem;border-radius:.6rem;background:#0004}
+.result p.top{background:linear-gradient(90deg,#4a3814,#2a2414)}
+.result p span{flex:1;color:var(--dim);font-size:.85rem;text-align:left}
+.result p em{font-style:normal;font-weight:800;color:var(--gold)}
+@keyframes pop{from{transform:translateY(14px) scale(.94);opacity:0}}
 @keyframes shake{30%{translate:-3px 2px}65%{translate:3px -1px}}
 @keyframes shakebig{15%{translate:-9px 4px}30%{translate:8px -5px}45%{translate:-7px -3px}60%{translate:6px 4px}80%{translate:-3px 1px}}
 .sizes button{flex:1;padding:6px 2px;font-size:0.867rem}
@@ -244,6 +257,12 @@ body>.pchip{width:3.8rem}
 .wide .pkwrap:has(.coach) .ladder{display:none}
 .ladder span{flex:1 0 auto;max-height:2.600rem;display:flex;align-items:center;padding:.05rem .7rem;border-radius:.5rem;font-size:.85rem;color:#c9d2cc}
 .ladder .past{color:#64716a}
+/* 낮은 화면에서는 족보를 두 줄로 펴서 전부 보이게 */
+@media (max-height:820px){
+  .wide .ladder{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-flow:column;grid-template-rows:repeat(5,minmax(0,1fr));column-gap:4px;padding:.25rem}
+  .wide .g-seven .ladder{grid-template-rows:repeat(7,minmax(0,1fr))}
+  .wide .ladder span{min-height:0;font-size:clamp(.62rem,2.4vh,.85rem);line-height:1.1;padding:0 .35rem;white-space:nowrap;letter-spacing:-.02em}
+}
 .ladder .now{background:linear-gradient(90deg,#e6c381,#c49a4f);color:#241a08;font-weight:800}
 .wide .cards-game{grid-template-rows:auto auto minmax(0,1fr) auto auto}
 .wide .cards-game .opps{grid-column:1;grid-row:1;padding:6px 10px 6px}
@@ -253,7 +272,7 @@ body>.pchip{width:3.8rem}
 .wide .cards-game .info{grid-column:2;grid-row:4;padding:0 12px 4px 6px}
 .wide .cards-game .wheel,.wide .cards-game .hand{grid-column:1;grid-row:5}
 .wide .cards-game .actions{grid-column:2;grid-row:5;align-content:flex-end;padding:0 10px 10px 4px}
-.wide .wheel{height:calc(var(--cw)*2.3)}
+.wide .wheel{height:calc(var(--cw)*2.65)}
 .wide .hand{padding:6px}
 .wide .raise p{display:none}
 .wide .pick>div{--cw:min(4.3rem,6vw)}
@@ -295,9 +314,25 @@ button.gold{color:var(--gold);border-color:var(--gold)}
 .wrap.home{padding-top:12px}
 @media (max-height:480px){.wide .hero .card{--cw:2.1rem}.wide .home .hero{padding:.6rem 1.1rem}.wide .tile{min-height:3.6rem;padding:.5rem .8rem}.wide .home>div{gap:8px}.wide .home .row>button,.wide .home .sizes button{min-height:2.500rem;padding-block:4px}.wide .cta{padding:7px 18px}.wide .cta button{min-height:2.900rem}.wide .home .hero h2{font-size:1.500rem}}
 
+/* ---------- 소리 ---------- */
+.brand{position:relative}
+.brand #snd{position:absolute;right:0;top:50%;transform:translateY(-50%)}
+.sound{display:flex;flex-direction:column;gap:14px;padding-bottom:4px}
+.sound .line{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.sound .line>span{white-space:nowrap}
+.sound input[type=range]{flex:1;max-width:15rem;height:2.500rem;padding:0;accent-color:var(--gold)}
+.sw{position:relative;width:3.500rem;height:2rem;min-height:0;padding:0;border-radius:999px;background:#0c1210;flex:none}
+.sw::after{content:"";position:absolute;left:.2rem;top:50%;width:1.450rem;height:1.450rem;border-radius:50%;background:var(--dim);transform:translateY(-50%);transition:left .15s}
+.sw.on{background:var(--gold);border-color:var(--gold)}
+.sw.on::after{left:calc(100% - 1.650rem);background:#241a08}
+.tracks{display:flex;flex-direction:column;gap:6px}
+.tracks button{text-align:left;display:flex;gap:.7rem;align-items:center}
+.tracks i{font-style:normal;color:var(--dim);font-size:.85rem}
+
 /* ---------- 족보 ---------- */
 .sheet{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:16px;width:100%;max-width:30rem;max-height:92dvh;overflow-y:auto;display:flex;flex-direction:column;gap:9px}
-.sheet>button[data-close]{position:sticky;bottom:0;flex:none;box-shadow:0 0 0 1rem var(--panel);z-index:1}
+.sheet>*{flex:none}
+.sheet>button[data-close]{position:sticky;bottom:0;box-shadow:0 1rem 0 var(--panel);z-index:1}
 .rank{scroll-margin-bottom:5.500rem}
 .nowline{background:linear-gradient(90deg,#3a2c10,#1b1a12);border:1px solid var(--gold);border-radius:.8rem;padding:.4rem .8rem;color:var(--dim)}
 .nowline b{color:#f3d58f;font-family:var(--serif);font-size:1.2rem;margin-left:.3rem}.nowline span{color:var(--gold);font-weight:800}
