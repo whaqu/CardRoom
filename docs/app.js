@@ -103,12 +103,15 @@ async function signIn(register) {
   const n = $('#nick').value.trim(), p = $('#pin').value;
   if (!n || !p) return toast('닉네임과 비밀번호를 입력해 주세요');
   if (!/^\d{4,12}$/.test(p)) return toast(AUTH_ERR.bad_password);
+  if (signing) return;
+  signing = true;
   try {
     const r = await rpc(register ? 'cardroom_register' : 'cardroom_login', { p_nickname: n, p_pin: p });
     if (!r.ok) return toast(AUTH_ERR[r.error] || '로그인하지 못했어요');
     token = r.token; store('localStorage', 'cr-auth', token); send({ t: 'auth' });
-  } catch { toast('서버에 연결할 수 없어요'); }
+  } catch { toast('서버에 연결할 수 없어요'); } finally { signing = false; }
 }
+let signing = false;
 function signedOut() { token = ''; nick = ''; authed = false; store('localStorage', 'cr-auth', ''); leaveChannel(); room = null; home(); }
 function logout() {
   const t = token;
@@ -139,8 +142,10 @@ function send(o) {
 async function call(o) {
   if (!token) return;
   try {
+    const used = token;
     const res = await fetch(`${SB.url}/functions/v1/cardroom`, { method: 'POST', headers: sbHeaders(), body: JSON.stringify({ code: curCode, ...o, token }) });
     const data = await res.json();
+    if (used !== token) return; // 그사이 다시 로그인했으면 이전 로그인의 답은 버림
     for (const m of data.msgs || []) onMessage(m);
     if (curCode) schedule(data.wait || 3000);
   } catch {
@@ -535,7 +540,7 @@ function generic() {
   $('#app').style.setProperty('--hw', Math.round(bj ? hw * 1.15 : hw) + 'px');
   const mySeat = v.seats[room.me];
   $('#app').innerHTML = `<div class="game cards-game ${bj ? 'g-bj' : ''}">
-    ${header(room.series && room.series.total !== 1 ? roundText() : '')}
+    ${header(room.series ? roundText() : '')}
     <div class="opps n${order.length}">${order.map(i => seat(i)).join('')}</div>
     <div class="msg ${v.turn.includes(room.me) ? 'mine' : ''}">${esc(v.message)} <span id="count"></span></div>
     ${wheelGame ? tableHtml(v) : `<div class="cloth">${v.table.map(t => `<div><div class="cards">${t.cards.length ? t.cards.map((c, j) => card(c, fresh(`t:${t.label}:${j}:${c.id || 'b'}`))).join('') : '<div class="slot"></div><div class="slot"></div>'}</div><small>${esc(t.label)}</small></div>`).join('')}</div>`}
@@ -728,11 +733,27 @@ function countdown() {
 /* ---------- 판이 끝났을 때 잠깐 보여주는 결과 ---------- */
 let resultTimers = [];
 function closeResult() { resultTimers.forEach(clearTimeout); resultTimers = []; $('.result')?.remove(); }
+function summaryHtml() {
+  const r = room.series, chips = isChips(room.game);
+  const rows = room.players.map((pl, i) => ({ i, name: pl.name, won: r.won?.[i] || 0, chips: r.chips?.[i] || 0 }))
+    .sort((a, b) => chips ? b.chips - a.chips || b.won - a.won : b.won - a.won);
+  const key = x => chips ? x.chips : x.won;
+  const list = rows.map(x => { const rank = rows.findIndex(y => key(y) === key(x)) + 1, diff = x.chips - 1000;
+    return `<tr class="${rank === 1 ? 'top' : ''}"><td>${rank}위</td><th>${esc(x.name)}</th><td>${x.won}승</td>${chips ? `<td><em>${x.chips.toLocaleString()}</em><i class="${diff < 0 ? 'minus' : ''}">${diff > 0 ? '+' : ''}${diff.toLocaleString()}</i></td>` : ''}</tr>`; }).join('');
+  const hist = (r.hist || []).map(h => `<li><span>${h.n}판</span>${h.w.length ? names(h.w) : '무승부'}</li>`).join('');
+  return `<table><tr><th>순위</th><th>이름</th><th>이긴 판</th>${chips ? '<th>칩</th>' : ''}</tr>${list}</table>${hist ? `<small>판별 승자</small><ol>${hist}</ol>` : ''}`;
+}
 function resultCard() {
   const v = room.view, p = v.poker, res = p?.result, final = !!(v.over?.final || (v.over && room.series?.end));
   const winners = final || !res ? v.over.winners : res.winners.map(w => w.i);
   const mine = winners.includes(room.me);
   const title = !winners.length ? '게임 종료' : mine ? (winners.length > 1 ? '공동 승리' : final ? '최종 우승' : '승리') : `${names(winners)} ${final ? '최종 우승' : '승리'}`;
+  const el = document.createElement('div');
+  el.className = `result ${mine ? 'win' : ''} ${final ? 'final' : ''}`;
+  if (final) {
+    el.innerHTML = `<div role="dialog" aria-label="최종 점수"><small>최종 결과 · ${room.series.hist?.length || 1}판</small><h2>${title}</h2>${summaryHtml()}<button class="primary">확인</button></div>`;
+    return el;
+  }
   let rows;
   if (res && !final) rows = res.winners.map(w => [w.i, `+${w.amt.toLocaleString()}`, w.name]);
   else {
@@ -740,10 +761,12 @@ function resultCard() {
     rows = score ? score.map((n, i) => [i, p ? n.toLocaleString() : `${n}승`, '', n]).sort((a, b) => b[3] - a[3])
       : v.seats.map((s, i) => [i, s.info, s.tag && /[^0-9]/.test(s.tag) ? s.tag : '']);
   }
-  const el = document.createElement('div');
-  el.className = `result ${mine ? 'win' : ''} ${final ? 'final' : ''}`;
-  el.innerHTML = `<div role="status"><small>${final ? '최종 결과' : '이번 판 결과'}</small><h2>${title}</h2>${rows.map(([i, a, b]) => `<p class="${winners.includes(i) ? 'top' : ''}"><b>${esc(room.players[i].name)}</b><span>${esc(b || '')}</span><em>${esc(a)}</em></p>`).join('')}</div>`;
+  el.innerHTML = `<div role="status"><small>이번 판 결과</small><h2>${title}</h2>${rows.map(([i, a, b]) => `<p class="${winners.includes(i) ? 'top' : ''}"><b>${esc(room.players[i].name)}</b><span>${esc(b || '')}</span><em>${esc(a)}</em></p>`).join('')}</div>`;
   return el;
+}
+function reopenSummary() {
+  closeResult();
+  const el = resultCard(); document.body.append(el); el.querySelector('button').onclick = closeResult;
 }
 function showResult() {
   closeResult();
@@ -752,8 +775,9 @@ function showResult() {
     if (!room || room.code !== code || !(room.view.poker?.result || room.view.over)) return;
     if ($('.banner')) return resultTimers.push(setTimeout(open, 300)); // 족보 배너가 지나간 뒤에
     const el = resultCard(); document.body.append(el);
+    if (final) return void (el.querySelector('button').onclick = closeResult); // 최종 점수는 확인을 누를 때까지
     el.firstChild.onclick = closeResult;
-    resultTimers.push(setTimeout(() => el.classList.add('bye'), final ? 4600 : 2300), setTimeout(closeResult, final ? 5000 : 2600));
+    resultTimers.push(setTimeout(() => el.classList.add('bye'), 2300), setTimeout(closeResult, 2600));
   };
   resultTimers.push(setTimeout(open, 800));
 }
@@ -773,6 +797,7 @@ function render() {
   const moves = p ? p.seats.map((x, i) => i !== room.me && /레이즈|올인|벳/.test(x.last) ? `${room.code}:${p.handNo}:${p.street ?? p.board.length}:${i}:${x.bet}:${x.last}` : '').filter(Boolean) : [];
   const hit = moves.filter(k => !seen.has(k)); hit.forEach(k => seen.add(k));
   if (p) { if (!p.legal) raiseOpen = false; poker(); if (hit.length && !resKey) shake(hit.some(k => k.endsWith('올인'))); checkBanner(p); } else generic();
+  if (v.over && room.series?.end) { const bar = $('.actions'); bar?.insertAdjacentHTML('afterbegin', '<button id="sum">점수 정리</button>'); if ($('#sum')) $('#sum').onclick = reopenSummary; }
   if (ended && !Tutorial.on) showResult();
 }
 let resizeT;

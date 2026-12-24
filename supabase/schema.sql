@@ -12,12 +12,16 @@ create table if not exists public.cardroom_users (
   created_at timestamptz not null default now()
 );
 create unique index if not exists cardroom_users_nick on public.cardroom_users (lower(nickname));
--- 계정당 로그인 1곳: 다른 기기에서 로그인하면 이전 기기는 로그아웃
+-- 기기마다 따로 로그인 유지 (계정당 최근 5곳)
 create table if not exists public.cardroom_sessions (
-  user_id uuid primary key references public.cardroom_users(id) on delete cascade,
-  token_hash bytea not null unique,
+  user_id uuid not null references public.cardroom_users(id) on delete cascade,
+  token_hash bytea not null,
   expires_at timestamptz not null
 );
+alter table public.cardroom_sessions drop constraint if exists cardroom_sessions_pkey;
+alter table public.cardroom_sessions drop constraint if exists cardroom_sessions_token_hash_key;
+alter table public.cardroom_sessions add constraint cardroom_sessions_pkey primary key (token_hash);
+create index if not exists cardroom_sessions_user on public.cardroom_sessions (user_id);
 create table if not exists public.cardroom_records (
   user_id uuid not null references public.cardroom_users(id) on delete cascade,
   game text not null check (game in ('poker','blackjack','doubt','color','onecard')),
@@ -42,8 +46,9 @@ returns text language plpgsql security definer set search_path = '' as $$
 declare v_token text := encode(extensions.gen_random_bytes(24), 'hex');
 begin
   insert into public.cardroom_sessions (user_id, token_hash, expires_at)
-  values (p_user, sha256(convert_to(v_token, 'utf8')), now() + interval '90 days')
-  on conflict (user_id) do update set token_hash = excluded.token_hash, expires_at = excluded.expires_at;
+  values (p_user, sha256(convert_to(v_token, 'utf8')), now() + interval '90 days');
+  delete from public.cardroom_sessions where user_id = p_user and token_hash not in
+    (select token_hash from public.cardroom_sessions where user_id = p_user and expires_at > now() order by expires_at desc limit 5);
   return v_token;
 end; $$;
 

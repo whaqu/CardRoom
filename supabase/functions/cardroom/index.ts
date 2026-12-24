@@ -1006,7 +1006,7 @@ function createHandler({ url, key, botDelay = 480 }) {
     if (d.state) {
       view = G.view(d.state, me), view.message = fill(view.message), view.log = view.log.slice(-12).map(fill);
       let total = roundsOf(d.game, d.rounds), end = finished(d), chips = isChips(d.game), score = chips ? d.state.p.map((p) => p.chips) : d.seats.map((_, i) => d.wins?.[i] || 0);
-      series = { total, no: chips ? d.state.handNo || d.state.round : Math.min(total, (d.played || 0) + (d.state.over ? 0 : 1)), end, score: chips ? null : score }, end && (total > 1 || chips) && (view.over = { winners: best(score), final: !0 }), end && (view.buttons = []);
+      series = { total, no: chips ? d.state.handNo || d.state.round : Math.min(total, (d.played || 0) + (d.state.over ? 0 : 1)), end, score: chips ? null : score, hist: end ? d.hist : void 0, won: end ? d.total : void 0, chips: end && chips ? d.state.p.map((p) => p.chips) : void 0 }, end && (total > 1 || chips) && (view.over = { winners: best(score), final: !0 }), end && (view.buttons = []);
     }
     return {
       t: "room",
@@ -1033,6 +1033,8 @@ function createHandler({ url, key, botDelay = 480 }) {
     let k = isPoker(d.game) ? s.result ? `p${s.handNo}` : null : d.game === "blackjack" ? s.phase === "done" ? `b${s.round}` : null : s.over ? "end" : null;
     if (!k || d.recKey === k) return;
     d.recKey = k;
+    let won = isPoker(d.game) ? s.result.winners.map((x) => x.i) : d.game === "blackjack" ? s.p.map((p, i) => i).filter((i) => /^(승리|블랙잭)/.test(s.p[i].res)) : s.over.winners;
+    d.hist = [...d.hist || [], { n: s.handNo || s.round || d.played, w: won }].slice(-60), d.total = d.seats.map((_, i) => (d.total?.[i] || 0) + (won.includes(i) ? 1 : 0));
     let w = [], l = [];
     d.seats.forEach((seat, i) => {
       if (!seat.bot)
@@ -1165,7 +1167,7 @@ function createHandler({ url, key, botDelay = 480 }) {
           if (d.seats.length < (d.state ? G.min : sizeOf(G, d.size))) error = `${sizeOf(G, d.size)}명이 모여야 해요. AI를 추가하거나 인원을 줄여주세요`;
           else if (!guestsReady(d, now)) error = "모두 준비완료를 눌러야 시작할 수 있어요";
           else {
-            d.state = G.create(d.seats.length), d.recKey = d.botAt = d.catchAt = null, d.played = 0, d.wins = [], d.tallied = !1;
+            d.state = G.create(d.seats.length), d.recKey = d.botAt = d.catchAt = null, d.played = 0, d.wins = [], d.hist = [], d.total = [], d.tallied = !1;
             for (let s of d.seats) s.bot || (s.ready = !1);
             pump(d, now);
           }
@@ -1177,7 +1179,7 @@ function createHandler({ url, key, botDelay = 480 }) {
       } else if (m.t === "action")
         d.state && m.a && typeof m.a == "object" && !(m.a.type === "next" && finished(d)) && (error = G.act(d.state, i, m.a), error || (d.state.catchable >= 0 && Math.random() < 0.6 && (d.catchAt = now + catchDelay), pump(d, now)));
       else return m.t === "leave" ? (leave(d, i, out), { msgs: [{ t: "gone" }] }) : fail("알 수 없는 요청");
-      tally(d);
+      tally(d), collect(d, out);
       let msgs = [];
       m.t === "join" && msgs.push({ t: "joined", code }), error && msgs.push({ t: "error", text: error });
       let j = d.seats.findIndex((s) => s.uid === uid);
@@ -1191,7 +1193,7 @@ function createHandler({ url, key, botDelay = 480 }) {
       let body = await req.text();
       if (body.length > 4096) return reply({ msgs: [] }, 413);
       let m = JSON.parse(body), user = await rpc("cardroom_me", { p_token: String(m.token || "") });
-      if (!user) return reply({ msgs: [{ t: "authfail", text: "다른 기기에서 로그인했거나 로그인이 만료됐어요" }] });
+      if (!user) return reply({ msgs: [{ t: "authfail", text: "로그인이 만료됐어요. 다시 로그인해 주세요" }] });
       let { msgs, wait } = await run(user, m);
       return reply({ msgs, wait });
     } catch (e) {

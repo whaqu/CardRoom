@@ -98,6 +98,19 @@ header .title small{color:var(--dim);font-family:system-ui;font-weight:400;margi
 .result p.top{background:linear-gradient(90deg,#4a3814,#2a2414)}
 .result p span{flex:1;color:var(--dim);font-size:.85rem;text-align:left}
 .result p em{font-style:normal;font-weight:800;color:var(--gold)}
+.result.final{pointer-events:auto;background:#000a}
+.result.final>div{width:min(24rem,100%);display:flex;flex-direction:column;gap:.5rem}
+.result.final>div>*{flex:none}
+.result table{width:100%;border-collapse:collapse;font-size:.95rem}
+.result td,.result th{padding:.35rem .3rem;border-bottom:1px solid var(--line);white-space:nowrap}
+.result tr:first-child th{color:var(--dim);font-size:.75rem;font-weight:400}
+.result tr.top{background:#4a381499}
+.result td em{display:block}
+.result td i{display:block;font-style:normal;font-size:.75rem;color:#8fd19e}
+.result td i.minus{color:#f08a7f}
+.result ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:2px .6rem;max-height:9rem;overflow-y:auto;text-align:left;font-size:.85rem}
+.result ol span{color:var(--dim);margin-right:.4rem}
+.result.final button{position:sticky;bottom:0;min-height:2.8rem}
 @keyframes pop{from{transform:translateY(14px) scale(.94);opacity:0}}
 @keyframes shake{30%{translate:-3px 2px}65%{translate:3px -1px}}
 @keyframes shakebig{15%{translate:-9px 4px}30%{translate:8px -5px}45%{translate:-7px -3px}60%{translate:6px 4px}80%{translate:-3px 1px}}
