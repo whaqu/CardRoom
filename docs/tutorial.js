@@ -35,13 +35,18 @@ const Tutorial = (() => {
       i++; sfx.chip(); show();
     },
     ranks(note = '') {
-      const L = [['로열 플러시', 'AS KS QS JS 10S', '같은 무늬 10~A'], ['스트레이트 플러시', '9H 8H 7H 6H 5H', '같은 무늬 연속 5장'], ['포카드', 'QS QH QD QC 3S', '같은 숫자 4장'], ['풀하우스', 'KS KH KD 4C 4S', '트리플 + 페어'], ['플러시', 'AD JD 8D 5D 2D', '같은 무늬 5장'], ['스트레이트', '10S 9H 8D 7C 6S', '연속 숫자 5장'], ['트리플', '7S 7H 7D KC 2S', '같은 숫자 3장'], ['투 페어', 'JS JH 5D 5C AS', '페어 2개'], ['원 페어', '9S 9H AD 6C 3S', '페어 1개'], ['하이카드', 'AS JH 8D 5C 2S', '가장 높은 카드']];
+      const L = [['로열 스트레이트 플러시', 'AS KS QS JS 10S', '같은 무늬 10·J·Q·K·A'], ['스트레이트 플러시', '9H 8H 7H 6H 5H', '같은 무늬 연속 5장'], ['포카드', 'QS QH QD QC 3S', '같은 숫자 4장'], ['풀하우스', 'KS KH KD 4C 4S', '트리플 + 페어'], ['플러시', 'AD JD 8D 5D 2D', '같은 무늬 5장'], ['스트레이트', '10S 9H 8D 7C 6S', '연속 숫자 5장'], ['트리플', '7S 7H 7D KC 2S', '같은 숫자 3장'], ['투 페어', 'JS JH 5D 5C AS', '페어 2개'], ['원 페어', '9S 9H AD 6C 3S', '페어 1개'], ['하이카드', 'AS JH 8D 5C 2S', '가장 높은 카드']];
       if (note) { // 세븐 포커(국내) 순서
         L.splice(1, 0, ['백스트레이트 플러시', 'AH 2H 3H 4H 5H', '같은 무늬 A~5']);
         L.splice(L.findIndex(x => x[0] === '스트레이트'), 0, ['마운틴', '10S JH QD KC AS', '10~A 연속'], ['백스트레이트', 'AS 2H 3D 4C 5S', 'A~5 연속']);
       }
-      const now = room?.view?.poker?.myHand;
-      modal(`<h2>${note ? '세븐 포커' : '홀덤'} 족보</h2><p class="muted">강한 순서예요. 같은 족보면 숫자가 높은 쪽이 이깁니다.</p>${L.map(([n, c, d], k) => `<div class="rank ${n === now ? 'now' : ''}"><div class="cards">${C(c).map(x => card(x)).join('')}</div><div><b>${k + 1}. ${n}</b><br><span class="muted">${d}</span></div></div>`).join('')}${note ? `<p class="muted">${note}</p>` : ''}`);
+      const p = room?.view?.poker, now = p?.myHand;
+      const KEY = { 포카드: 4, 트리플: 3, '투 페어': 4, '원 페어': 2, 하이카드: 1 }; // 족보를 이루는 앞쪽 카드 수
+      modal(`<h2>${note ? '세븐 포커' : '홀덤'} 족보</h2><p class="muted">위로 갈수록 강해요. 같은 족보면 숫자가 높은 쪽이 이겨요.</p>
+        ${now ? `<div class="nowline">지금 내 패 <b>${now}</b>${p.myDetail ? ` <span>${p.myDetail}</span>` : ''}</div>` : ''}
+        <div class="ranks">${L.map(([n, c, d], k) => `<div class="rank ${n === now ? 'now' : ''}"><i>${k + 1}</i><div class="cards">${C(c).map((x, q) => card(x, q >= (KEY[n] || 5) ? 'faded' : '')).join('')}</div><div><b>${n}</b><span>${d}</span></div></div>`).join('')}</div>${note ? `<p class="muted">${note}</p>` : ''}`);
+      $('#modal .sheet').classList.add('ranksheet');
+      $('#modal .now')?.scrollIntoView({ block: 'nearest' });
     },
   };
   function show() {

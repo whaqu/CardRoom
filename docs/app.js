@@ -1,11 +1,16 @@
 'use strict';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ICON = {
+  back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
+  on: '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 010 6M18.5 6.500a8 8 0 010 11"/></svg>',
+  off: '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6"/></svg>',
+};
 const SYM = { S: '♠', H: '♥', D: '♦', C: '♣' };
 const CV = { skip: '⊘', rev: '⇄', d2: '+2', wild: '★', w4: '+4' };
 const GAMES = [
-  ['poker', '포커', '세븐 · 홀덤'], ['blackjack', '블랙잭', '21에 가깝게 · 1~5명'], ['doubt', '다우트', '거짓말 간파 · 2~5명'],
-  ['color', '컬러 카드', '색·숫자 맞추기 · 2~5명'], ['onecard', '원카드', '먼저 비우기 · 2~5명'],
+  ['poker', '포커', '세븐 · 홀덤'], ['blackjack', '블랙잭', '21에 가깝게'], ['doubt', '다우트', '거짓말 간파'],
+  ['color', '컬러 카드', '색·숫자 맞추기'], ['onecard', '원카드', '먼저 비우기'],
 ];
 const POKER_KINDS = { seven: ['세븐 포커', '2~5명'], poker: ['텍사스 홀덤', '2~5명'] };
 const sizeLabel = k => k === 1 ? '혼자' : k === 2 ? '1:1' : Array(k).fill(1).join(':');
@@ -136,6 +141,19 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) tick
 const act = a => { send({ t: 'action', a }); selected.clear(); raiseOpen = false; };
 function forget() { curCode = ''; lastRoom = ''; clearTimeout(pollT); leaveChannel(); history.replaceState(null, '', location.pathname); room = null; pendingCode = ''; }
 
+/* ---------- 화면 비율 ---------- */
+const clamp = (a, x, b) => Math.max(a, Math.min(b, x));
+let wide = false;
+function layout() {
+  if (document.activeElement?.tagName === 'INPUT') return; // 키보드가 올라온 동안은 그대로
+  const W = innerWidth, H = innerHeight;
+  wide = W >= 540 && W > H * 1.12;
+  const s = wide ? clamp(.86, Math.min(W / 860, H / 430), 1.55) : clamp(.8, Math.min(W / 390, H / 740), 1.5);
+  document.body.classList.toggle('wide', wide);
+  document.documentElement.style.setProperty('--s', s.toFixed(3));
+}
+layout();
+
 let toastT;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2400); }
 function modal(html, bind) {
@@ -156,25 +174,30 @@ const fresh = key => { if (seen.has(key)) return ''; seen.add(key); return 'deal
 const roundsNow = () => { const g = game === 'poker' ? pokerKind : game; return isChips(g) ? chipRounds : gameRounds; };
 const sizeNow = () => game === 'blackjack' ? count : Math.max(2, count);
 function home() {
-  room = null; prev = null; document.querySelectorAll('.flying').forEach(e => e.remove()); document.querySelector('.banner')?.remove();
+  room = null; fx = null; prev = null; document.querySelectorAll('.flying').forEach(e => e.remove()); document.querySelector('.banner')?.remove();
   const account = token
-    ? `<div class="box me-box"><div><b>${esc(nick || '접속 중…')}</b><div class="muted" id="rec">&nbsp;</div></div><button class="small" id="logout">로그아웃</button></div>`
+    ? `<div class="box me-box"><div><b>${esc(nick || '접속 중…')}</b><div class="muted" id="rec">&nbsp;</div></div><span class="row"><button class="small gold" id="rank">랭킹보드</button><button class="small ghost" id="logout">로그아웃</button></span></div>`
     : `<div class="box"><input type="text" id="nick" maxlength="10" placeholder="닉네임" autocomplete="username"><input type="password" id="pin" inputmode="numeric" maxlength="12" placeholder="숫자 비밀번호 (4~12자리)" autocomplete="current-password">
       <div class="row"><button class="primary" style="flex:1" id="login">로그인</button><button style="flex:1" id="signup">가입</button></div></div>`;
-  $('#app').innerHTML = `<div class="scroll"><div class="wrap">
-    <div class="brand"><h1>CardRoom</h1></div>
+  const art = {
+    blackjack: card({ r: 'A', s: 'S' }) + card({ r: 'J', s: 'H' }), doubt: card({ back: 1 }) + card({ back: 1 }) + card({ r: 'Q', s: 'D' }),
+    color: card({ c: 'B', v: '7' }) + card({ c: 'R', v: 'rev' }), onecard: card({ r: '7', s: 'C' }) + card({ r: 'JK', s: 'R' }),
+  };
+  $('#app').innerHTML = `<div class="scroll"><div class="wrap home">
+    <div class="side-a"><div class="brand"><h1>CardRoom</h1></div>
     ${account}
-    <button class="rankbtn" id="rank">랭킹보드<span>승패 순위 보기</span></button>
-    <button class="hero ${game === 'poker' ? 'sel' : ''}" data-game="poker"><span class="fan">${card({ r: 'A', s: 'S' })}${card({ r: 'K', s: 'H' })}</span><h2>포커</h2><p>${POKER_KINDS[pokerKind].join(' · ')}</p></button>
+    ${token ? '' : '<button class="rankbtn" id="rank">랭킹보드<span>승패 순위 보기</span></button>'}</div>
+    <div class="games">
+    <button class="hero ${game === 'poker' ? 'sel' : ''}" data-game="poker"><span class="fan">${card({ r: 'A', s: 'S' })}${card({ r: 'K', s: 'H' })}</span><h2>포커</h2><p>${POKER_KINDS[pokerKind][0]}</p></button>
     <div class="row">${Object.entries(POKER_KINDS).map(([k, v]) => `<button style="flex:1" class="${game === 'poker' && pokerKind === k ? 'sel' : ''}" data-kind="${k}">${v[0]}</button>`).join('')}</div>
-    <div class="grid">${GAMES.slice(1).map(g => `<button class="tile ${game === g[0] ? 'sel' : ''}" data-game="${g[0]}"><b>${g[1]}</b><span>${g[2]}</span></button>`).join('')}</div>
-    <div class="muted">인원</div>${sizeRow(game === 'blackjack' ? [1, 2, 3, 4, 5] : [2, 3, 4, 5], sizeNow())}
-    <div class="muted">판 수</div>${roundRow(game === 'poker' ? pokerKind : game, roundsNow())}
-    <div class="row"><button class="primary" style="flex:1" id="solo">AI와 바로 시작</button><button style="flex:1" id="make">친구 초대방</button></div>
-    <div class="box"><div class="row"><input type="text" id="code" maxlength="5" placeholder="초대 코드 5자리" value="${esc(pendingCode)}" autocapitalize="characters"><button id="join">참가</button></div></div>
+    <div class="grid">${GAMES.slice(1).map(g => `<button class="tile ${game === g[0] ? 'sel' : ''}" data-game="${g[0]}"><span class="art">${art[g[0]]}</span><b>${g[1]}</b><span>${g[2]}</span></button>`).join('')}</div>
+    <div class="pickrow"><span class="muted">인원</span>${sizeRow(game === 'blackjack' ? [1, 2, 3, 4, 5] : [2, 3, 4, 5], sizeNow())}</div>
+    <div class="pickrow"><span class="muted">판 수</span>${roundRow(game === 'poker' ? pokerKind : game, roundsNow())}</div></div>
+    <div class="side-b"><div class="box"><div class="row"><input type="text" id="code" maxlength="5" placeholder="초대 코드 5자리" value="${esc(pendingCode)}" autocapitalize="characters"><button id="join">참가</button></div></div>
     <div class="row"><button style="flex:1" id="tut">홀덤 튜토리얼</button><button style="flex:1" id="ranks">족보</button></div>
-    <p class="muted" style="text-align:center">칩은 게임 점수일 뿐 현금 가치가 없어요.</p>
-  </div></div>`;
+    <p class="muted" style="text-align:center">칩은 게임 점수일 뿐 현금 가치가 없어요.</p></div>
+  </div></div>
+  <div class="cta"><button class="primary" id="solo">AI와 바로 시작</button><button id="make">친구 초대방</button></div>`;
   const need = fn => () => authed ? fn() : toast(token ? '접속 중이에요. 잠시만요' : '먼저 로그인해 주세요');
   $('#app').querySelectorAll('[data-game]').forEach(b => b.onclick = () => { game = b.dataset.game; const y = $('.scroll').scrollTop; const v = [$('#nick')?.value, $('#pin')?.value]; home(); if ($('#nick')) { $('#nick').value = v[0]; $('#pin').value = v[1]; } $('.scroll').scrollTop = y; });
   const chosen = () => game === 'poker' ? pokerKind : game;
@@ -231,8 +254,8 @@ const roundText = () => { const r = room.series; return !r ? '#1' : r.total ? `$
 const scoreText = () => room.series?.score && room.series.total > 1 ? `<small>${room.series.score.map((w, i) => `${esc(room.players[i].name)} ${w}승`).join(' · ')}</small>` : '';
 const names = list => list.map(i => esc(room.players[i].name)).join(', ');
 function header(sub) {
-  return `<header><button class="small ghost" id="leave">←</button><div class="title">${esc(room.title)}<small>${sub}</small></div>
-  <button class="small ghost" id="help">${isPoker(room.game) ? '족보' : '규칙'}</button><button class="small ghost" id="snd" aria-label="소리">${muted ? '소리 끔' : '소리'}</button></header>`;
+  return `<header><button class="small ghost ico" id="leave" aria-label="나가기">${ICON.back}</button><div class="title">${esc(room.title)}<small>${sub}</small></div>
+  <button class="small ghost" id="help">${isPoker(room.game) ? '족보' : '규칙'}</button><button class="small ghost ico" id="snd" aria-label="${muted ? '소리 켜기' : '소리 끄기'}">${muted ? ICON.off : ICON.on}</button></header>`;
 }
 function bindHeader() {
   $('#leave').onclick = () => {
@@ -250,17 +273,26 @@ function bindOver() { if ($('#rdy')) $('#rdy').onclick = () => send({ t: 'ready'
 /* ---------- 포커 ---------- */
 // 세로 화면 좌석 위치(%) — 나(아래)부터 시계 방향
 const TALL = {
-  2: [[50, 86], [50, 10]], 3: [[50, 86], [14, 24], [86, 24]], 4: [[50, 86], [12, 38], [50, 10], [88, 38]],
-  5: [[50, 86], [12, 65], [22, 14], [78, 14], [88, 65]], 6: [[50, 86], [12, 68], [12, 28], [50, 9], [88, 28], [88, 68]],
+  2: [[50, 86], [50, 10]], 3: [[50, 86], [14, 24], [86, 24]], 4: [[50, 86], [12, 29], [50, 10], [88, 29]],
+  5: [[50, 86], [12, 69], [22, 14], [78, 14], [88, 69]], 6: [[50, 86], [12, 68], [12, 28], [50, 9], [88, 28], [88, 68]],
   7: [[50, 86], [12, 69], [12, 33], [28, 10], [72, 10], [88, 33], [88, 69]], 8: [[50, 86], [12, 70], [12, 34], [17, 14], [50, 9], [83, 14], [88, 34], [88, 70]],
+};
+// 강한 순서
+const LADDER = { poker: ['로열 스트레이트 플러시', '스트레이트 플러시', '포카드', '풀하우스', '플러시', '스트레이트', '트리플', '투 페어', '원 페어', '하이카드'] };
+LADDER.seven = ['로열 스트레이트 플러시', '백스트레이트 플러시', '스트레이트 플러시', '포카드', '풀하우스', '플러시', '마운틴', '백스트레이트', '스트레이트', '트리플', '투 페어', '원 페어', '하이카드'];
+const WIDE = {
+  2: [[50, 83], [50, 17]], 3: [[50, 83], [13, 34], [87, 34]], 4: [[50, 83], [10, 47], [50, 17], [90, 47]], 5: [[50, 83], [9, 60], [25, 19], [75, 19], [91, 60]],
 };
 function poker() {
   const v = room.view, p = v.poker, n = room.players.length, res = p.result, L = p.legal;
   const tut = Tutorial.on;
-  $('#app').innerHTML = `<div class="pkwrap" style="display:flex;flex-direction:column;height:100%;min-height:0">
+  const ladder = LADDER[p.seven ? 'seven' : 'poker'], at = ladder.indexOf(p.myHand);
+  $('#app').innerHTML = `<div class="game pkwrap ${p.seven ? 'g-seven' : ''}">
     ${header(tut ? '튜토리얼' : p.seven ? `${roundText()} · 기본금 ${p.ante}` : `${roundText()} · ${p.sb}/${p.bb}`)}
     ${tut ? Tutorial.coach() : ''}
-    <div class="stage pk"><div class="felt"></div></div><div class="bar"></div></div>`;
+    <div class="stage pk"><div class="felt"></div></div>
+    <button class="ladder" aria-label="족보 보기">${ladder.map((n, k) => `<span class="${k === at ? 'now' : k > at && at >= 0 ? 'past' : ''}">${n}</span>`).join('')}</button>
+    <div class="bar"></div></div>`;
   // 하단 조작부
   const me = p.seats[room.me];
   let actions = '';
@@ -272,11 +304,13 @@ function poker() {
   else actions = `<span class="muted" style="align-self:center">${me.out ? '관전 중' : me.folded ? '이번 판은 폴드했어요' : p.turn >= 0 ? esc(room.players[p.turn].name) + ' 차례…' : '…'}</span>`;
   const key = L ? `${room.code}:${p.handNo}:${p.board.length}:${p.street ?? ''}:${p.cur}` : '';
   if (key !== stake.key || !L?.canRaise) stake = { key, add: 0, chips: [] };
-  $('.bar').innerHTML = `<div class="info"><span>${p.myHand ? `내 패 <b>${p.myHand}</b>` : ''}</span></div>
+  $('.bar').innerHTML = `${p.myHand ? `<button class="myhand t${Math.min(3, Math.floor((ladder.length - 1 - at) / 2))}"><span>내 패</span><b>${p.myHand}</b>${p.myDetail ? `<em>${p.myDetail}</em>` : ''}<i class="meter">${ladder.map((_, k) => `<u class="${ladder.length - 1 - k <= ladder.length - 1 - at ? 'on' : ''}"></u>`).join('')}</i></button>` : '<div class="myhand empty"></div>'}
     ${raiseOpen && L?.canRaise ? `<div class="raise"><p class="muted">칩을 테이블로 끌어다 놓으세요</p>
       <div class="tray">${chipValues(p).map((v, k) => `<button class="pchip k${k}" data-chip="${v}">${v}</button>`).join('')}<button class="pchip allin" data-chip="all">올인</button></div>
       <div class="row"><button id="clear">다시</button><button class="primary" id="confirm" style="flex:1"></button></div></div>` : ''}
     <div class="actions">${actions}</div>`;
+  document.querySelectorAll('.ladder,button.myhand').forEach(b => b.onclick = () => Tutorial.ranks(p.seven ? RULES.seven : ''));
+  const nowEl = $('.ladder .now'); if (nowEl) nowEl.parentElement.scrollTop = nowEl.offsetTop - nowEl.parentElement.clientHeight / 2;
   if (!p.choose) discard = '';
   document.querySelectorAll('[data-pick]').forEach(el => el.onclick = () => {
     const id = el.dataset.pick;
@@ -294,45 +328,80 @@ function poker() {
   bindHeader(); bindOver();
   drawTable();
 }
+const chipStack = amt => {
+  const u = [500, 100, 50, 10], out = []; let x = amt;
+  for (const [k, v] of u.entries()) while (x >= v && out.length < 5) { out.push(3 - k); x -= v; }
+  if (!out.length) out.push(0);
+  return `<span class="stack">${out.map((k, i) => `<i class="chip k${k}" style="bottom:${i * 3}px"></i>`).join('')}</span>`;
+};
+const TAG = { 콜: 'call', 체크: 'check', 벳: 'raise', 레이즈: 'raise', 올인: 'allin', 폴드: 'fold', 다이: 'fold' };
+let fx = null;
 function drawTable() {
   const stage = $('.stage.pk'); if (!stage) return;
   const p = room.view.poker, n = room.players.length, res = p.result;
-  const W = stage.clientWidth, H = stage.clientHeight;
-  stage.style.setProperty('--cw', Math.max(30, Math.min(58, (W * .9 - 16) / 5, H * .1)) + 'px');
-  stage.style.setProperty('--mcw', Math.max(40, Math.min(76, W * .16, H * .115)) + 'px');
-  stage.style.setProperty('--ocw', Math.max(24, Math.min(46, W * .088, H * .1)) + 'px');
-  const pos = TALL[n];
-  if (p.seven) {
-    stage.style.setProperty('--mcw', Math.max(34, Math.min(56, (W - 24) / 7 - 4, H * .11)) + 'px');
-    stage.style.setProperty('--ocw', Math.max(22, Math.min(34, W * .07, H * .08)) + 'px');
-  }
+  const W = stage.clientWidth, H = stage.clientHeight, S = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s'));
+  const flat = W > H * 1.1, pos = (flat ? WIDE : TALL)[n];
+  // 카드 크기는 테이블의 실제 크기에서 계산
+  let me = p.seven ? Math.min((W - 28) / 7 - 4, H * .13, 84) : Math.min(W * .17, H * (flat ? .17 : .13), 108);
+  let op = p.seven ? Math.min(W * .075, H * .085, 52) : Math.min(W * .092, H * (flat ? .115 : .095), 62);
+  stage.style.setProperty('--mcw', Math.max(30, me) + 'px');
+  stage.style.setProperty('--ocw', Math.max(20, op) + 'px');
+  stage.style.setProperty('--cw', Math.max(28, Math.min(96, (W * (flat ? .5 : .84) - 16) / 5, H * (flat ? .16 : .105))) + 'px');
   stage.classList.toggle('seven', !!p.seven);
+  stage.classList.toggle('flat', flat);
+  stage.classList.toggle('short', H < 430);
+  stage.style.setProperty('--cy', flat ? '45%' : n > 4 ? '43%' : '49%');
   const win = new Set(res ? res.winners.map(w => w.i) : []);
-  const glow = new Set(res?.bestCards || []);
-  const cardCls = c => c.back || !glow.size ? '' : glow.has(c.id) ? 'glow' : 'faded';
+  const glow = new Set(res?.bestCards || []), mine = new Set(!res && p.myHand !== '하이카드' && p.myCards || []);
+  const cardCls = c => (c.back ? '' : glow.size ? (glow.has(c.id) ? 'glow' : 'faded') : mine.has(c.id) ? 'made' : '');
   let html = '';
+  const half = Math.max(42 * S, p.seven ? op * 1.75 : 0) + 3;
+  // 세로 위치: 내 자리는 바닥에 붙이고, 옆자리는 내 카드와 겹치지 않게 위로
+  const plateH = 41 * S, hMe = me * 1.42 + plateH - 5, hOp = op * 1.42 + plateH - 7;
+  const yMe = Math.min(pos[0][1] / 100 * H, H - hMe / 2 - 15 * S), topMe = yMe - hMe / 2;
+  const seatY = k => { let y = Math.max(pos[k][1] / 100 * H, hOp / 2 + 3); if (p.seven && pos[k][1] > 40) y = Math.min(y, topMe - hOp / 2 - 14 * S); return y / H * 100; };
   p.seats.forEach((s, i) => {
-    const k = (i - room.me + n) % n, [x, y] = pos[k];
+    const k = (i - room.me + n) % n, x = k === 0 ? pos[0][0] : clamp(half, pos[k][0] / 100 * W, W - half) / W * 100, y = k === 0 ? yMe / H * 100 : seatY(k);
     const tag = res && s.hand ? s.hand : s.out ? '탈락' : s.last;
     html += `<div class="seat ${k === 0 ? 'me' : ''} ${p.turn === i ? 'turn' : ''} ${s.folded || s.out ? 'dim' : ''} ${win.has(i) ? 'winner' : ''}" data-seat="${i}" style="left:${x}%;top:${y}%">
-      <div class="cards">${s.folded && i !== room.me ? '' : s.cards.map((c, j) => card(c, cardCls(c) + (p.seven && k === 0 && c.up ? ' shown ' : ' ') + fresh(`${p.handNo}:${i}:${j}:${c.id || 'b'}`))).join('')}</div>
-      <div class="plate"><b>${esc(room.players[i].name)}</b><span>${s.chips.toLocaleString()}</span>${p.dealer === i ? '<i class="dealer">D</i>' : ''}${tag ? `<em class="tag" style="font-style:normal">${esc(tag)}</em>` : ''}</div></div>`;
+      <div class="cards">${s.folded && i !== room.me ? '' : s.cards.map((c, j) => card(c, cardCls(c) + (p.seven && k === 0 && c.up ? ' shown ' : ' ') + fresh(`${p.handNo}:${i}:${j}:${c.id || 'b'}`), `style="animation-delay:${j * 60}ms"`)).join('')}</div>
+      <div class="plate"><b>${esc(room.players[i].name)}</b><span>${s.chips.toLocaleString()}</span>${p.dealer === i ? '<i class="dealer">D</i>' : ''}${tag ? `<em class="tag ${TAG[tag] || (res && s.hand ? 'madeof' : '')}">${esc(tag)}</em>` : ''}</div></div>`;
     if (s.bet) {
-      // 내 베팅 칩은 내 카드 위쪽에
-      const side = Math.abs(x - 50) > 30;
-      const bx = k === 0 ? 50 : side ? (x < 50 ? 31 : 69) : x;
-      const by = k === 0 ? 66 : y + (side ? 2 : 13);
-      html += `<div class="bet" style="left:${bx}%;top:${by}%"><i class="chip"></i>${s.bet}</div>`;
+      // 내 베팅 칩은 내 카드 위쪽, 다른 사람 칩은 자리에서 가운데 쪽
+      const side = Math.abs(x - 50) > 26 && pos[k][1] > 24;
+      const bx = k === 0 ? 50 : flat ? x + (50 - x) * (side ? .4 : 0) : side && k ? (x < 50 ? half * 2 + 24 * S : W - half * 2 - 24 * S) / W * 100 : x;
+      const by = k === 0 ? (topMe - 15 * S) / H * 100 : side && pos[k][1] > 24 ? y + 2 : y + (hOp / 2 + 25 * S) / H * 100;
+      html += `<div class="bet" data-bet="${i}" style="left:${bx}%;top:${by}%">${chipStack(s.bet)}${s.bet}</div>`;
     }
   });
-  const slots = p.seven ? '' : Array.from({ length: 5 }, (_, i) => { const c = p.board[i]; return c ? card(c, cardCls(c) + ' ' + fresh(`${p.handNo}:b:${c.id}`)) : '<div class="slot"></div>'; }).join('');
-  const winText = res ? res.winners.map(w => `${esc(room.players[w.i].name)} +${w.amt}${w.name ? `<br><small>${w.name}</small>` : ''}`).join('<br>') : '';
+  const slots = p.seven ? '' : Array.from({ length: 5 }, (_, i) => { const c = p.board[i]; return c ? card(c, cardCls(c) + ' ' + (fresh(`${p.handNo}:b:${c.id}`) && 'flip'), `style="animation-delay:${i < 3 ? i * 90 : 0}ms"`) : '<div class="slot"></div>'; }).join('');
+  const winText = res ? res.winners.map(w => `${esc(room.players[w.i].name)} +${w.amt.toLocaleString()}${w.name ? `<br><small>${w.name}</small>` : ''}`).join('<br>') : '';
   const logLine = room.view.log.at(-1) || '';
-  html += `<div class="center"><div class="pot">팟 ${p.pot.toLocaleString()}</div><div class="board">${slots}</div>
+  html += `<div class="center"><div class="pot">${chipStack(p.pot)}<span>${p.pot.toLocaleString()}</span></div>${slots ? `<div class="board">${slots}</div>` : ''}
     ${room.view.over ? `<div class="win-note">${names(room.view.over.winners)} 최종 우승</div>` : res ? `<div class="win-note">${winText}</div>` : `<div class="note">${esc(logLine)}</div>`}</div>`;
   html += pileHtml(p);
   stage.querySelectorAll(':scope>:not(.felt)').forEach(e => e.remove());
   stage.insertAdjacentHTML('beforeend', html);
+  chipMotion(stage, p);
+}
+// 걸 때는 자리에서 앞으로, 단계가 끝나면 팟으로, 이기면 승자에게 칩이 움직임
+function chipMotion(stage, p) {
+  const old = fx, spots = {}, r0 = stage.getBoundingClientRect(), mid = q => { const r = stage.querySelector(q)?.getBoundingClientRect(); return r && [r.left - r0.left + r.width / 2, r.top - r0.top + r.height / 2]; };
+  p.seats.forEach((s, i) => { if (s.bet) spots[i] = mid(`[data-bet="${i}"]`); });
+  fx = { hand: room.code + p.handNo, bets: p.seats.map(s => s.bet), spots, won: !!p.result };
+  if (!old || old.hand !== fx.hand || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  const run = (a, b, amt, delay = 0) => {
+    if (!a || !b) return;
+    const el = document.createElement('div'); el.className = 'moving'; el.innerHTML = chipStack(amt); stage.append(el);
+    el.animate([{ transform: `translate(${a[0]}px,${a[1]}px)`, opacity: 1 }, { transform: `translate(${b[0]}px,${b[1]}px)`, opacity: 1, offset: .85 }, { transform: `translate(${b[0]}px,${b[1]}px)`, opacity: 0 }], { duration: 480, delay, easing: 'cubic-bezier(.3,.8,.3,1)', fill: 'both' }).onfinish = () => el.remove();
+  };
+  p.seats.forEach((s, i) => {
+    if (s.bet > old.bets[i]) {
+      const a = mid(`[data-seat="${i}"] .plate`), b = spots[i], el = stage.querySelector(`[data-bet="${i}"]`);
+      if (a && b) el.animate([{ translate: `${a[0] - b[0]}px ${a[1] - b[1]}px`, scale: .7 }, { translate: '0 0', scale: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.9,.3,1.2)' });
+    } else if (!s.bet && old.bets[i]) run(old.spots[i], mid('.pot'), old.bets[i]);
+  });
+  if (p.result && !old.won) p.result.winners.forEach(w => { for (let k = 0; k < 4; k++) run(mid('.pot'), mid(`[data-seat="${w.i}"] .plate`), w.amt / 4, 250 + k * 70); });
 }
 
 /* ---------- 칩 끌어다 놓기 ---------- */
@@ -387,12 +456,12 @@ function bindChips() {
 }
 
 /* ---------- 좋은 패 배너 ---------- */
-const BIG_HANDS = ['스트레이트', '백스트레이트', '마운틴', '플러시', '풀하우스', '포카드', '백스트레이트 플러시', '스트레이트 플러시', '로열 플러시'];
+const BIG_HANDS = ['스트레이트', '백스트레이트', '마운틴', '플러시', '풀하우스', '포카드', '백스트레이트 플러시', '스트레이트 플러시', '로열 스트레이트 플러시'];
 function banner(name, who) {
   document.querySelector('.banner')?.remove();
   const el = document.createElement('div');
-  el.className = 'banner' + (/포카드|스트레이트 플러시|로열/.test(name) ? ' epic' : '');
-  el.innerHTML = `<div>${who ? `<small>${esc(who)}</small>` : ''}<b>${esc(name)}!</b></div>`;
+  el.className = 'banner' + (/포카드|스트레이트 플러시/.test(name) ? ' epic' : '');
+  el.innerHTML = `<div>${who ? `<small>${esc(who)}</small>` : ''}<b style="font-size:min(${/포카드|스트레이트 플러시/.test(name) ? 3 : 2.7}rem,${(84 / (name.length + 1)).toFixed(1)}vw)">${esc(name)}!</b></div>`;
   document.body.append(el);
   [523, 784, 1047, 1568].forEach((f, i) => beep(f, .35, .05, i * .07));
   navigator.vibrate?.([30, 30, 90]);
@@ -415,20 +484,24 @@ function generic() {
   const v = room.view, n = room.players.length;
   selected = new Set([...selected].filter(id => v.hand.some(c => c.id === id && c.playable !== false)));
   const order = Array.from({ length: n - 1 }, (_, k) => (room.me + 1 + k) % n);
-  const seat = (i, mine) => { const s = v.seats[i]; return `<div class="seat ${v.turn.includes(i) ? 'turn' : ''} ${v.over?.winners.includes(i) ? 'winner' : ''}" data-seat="${i}">
-    ${s.cards && !mine ? `<div class="cards">${s.cards.map(c => card(c)).join('')}</div>` : ''}<div class="plate"><b>${esc(room.players[i].name)}</b><span>${esc(s.info)}</span></div>${s.tag ? `<em class="tag" style="font-style:normal">${esc(s.tag)}</em>` : ''}</div>`; };
-  const bj = room.game === 'blackjack', wheelGame = !bj;
-  const cw = Math.round(Math.max(40, Math.min(66, innerHeight * .085, $('#app').clientWidth * .14)));
-  $('#app').style.setProperty('--cw', cw + 'px');
-  $('#app').innerHTML = `${header(room.series && room.series.total !== 1 ? roundText() : '')}
-    <div class="table ${wheelGame ? 'wide' : ''}"><div class="opps">${order.map(i => seat(i)).join('')}</div>
-      <div class="msg">${esc(v.message)} <span id="count" class="muted"></span></div>
-      ${wheelGame ? tableHtml(v) : `<div class="piles">${v.table.map(t => `<div><div class="cards">${t.cards.map((c, j) => card(c, fresh(`t:${t.label}:${j}:${c.id || 'b'}`))).join('')}</div>${esc(t.label)}</div>`).join('')}</div>`}
-      <div class="log">${v.log.slice(-4).map(esc).join('<br>')}</div></div>
-    <div class="bar"><div class="info"><span><b data-seat="${room.me}" style="position:relative">${esc(room.players[room.me].name)}</b> · ${esc(v.seats[room.me].info)} ${esc(bj ? v.handLabel : '')} ${esc(v.seats[room.me].tag && bj ? '· ' + v.seats[room.me].tag : '')}</span></div>
-      ${wheelGame ? `<div class="wheel">${v.hand.map(c => card(c, `${!c.playable && v.select ? 'no' : ''} ${selected.has(c.id) ? 'up' : ''}`, `data-id="${c.id}"`)).join('')}</div>` : `<div class="hand ${v.hand.length > 7 ? 'tight' : ''}">${v.hand.map(c => card(c, `${c.playable === false && v.select ? 'no' : ''} ${selected.has(c.id) ? 'up' : ''}`, `data-id="${c.id}"`)).join('')}</div>`}
-      <div class="actions">${v.over ? `<div class="msg" style="width:100%">${v.over.final ? (v.over.winners.length ? names(v.over.winners) + ' 최종 우승!' : '게임 종료') : v.over.winners.length ? names(v.over.winners) + ' 승리!' : '게임 종료'}${scoreText()}</div>${room.series.end ? overButtons() : '<button class="primary" id="nextg">다음 판</button>'}`
-        : `${v.select && v.select.max > 1 ? `<button class="primary" id="play" ${selected.size ? '' : 'disabled'}>${esc(v.select.label)}</button>` : ''}${v.buttons.map((b, i) => `<button class="${b.style || ''}" data-btn="${i}">${esc(b.label)}</button>`).join('')}`}</div></div>`;
+  const bj = room.game === 'blackjack', wheelGame = !bj, H = innerHeight, W = $('#app').clientWidth;
+  const mini = !bj && H >= (wide ? 560 : 700);
+  const seat = i => { const s = v.seats[i], cnt = parseInt(s.info) || 0; return `<div class="seat ${v.turn.includes(i) ? 'turn' : ''} ${v.over?.winners.includes(i) ? 'winner' : ''}" data-seat="${i}">
+    ${s.cards ? `<div class="cards">${s.cards.map((c, j) => card(c, fresh(`o:${i}:${j}:${c.id || 'b'}`))).join('')}</div>` : mini ? `<div class="cards mini">${Array.from({ length: Math.min(7, cnt) }, (_, k, m = Math.min(7, cnt)) => `<div class="card back" style="transform:rotate(${(k - (m - 1) / 2) * 7}deg)"></div>`).join('')}</div>` : ''}<div class="plate"><b>${esc(room.players[i].name)}</b><span>${esc(s.info)}</span></div>${s.bet ? `<div class="obet">${chipStack(s.bet)}${s.bet}</div>` : ''}${s.tag ? `<em class="tag">${esc(s.tag)}</em>` : ''}</div>`; };
+  const hw = wide ? clamp(38, Math.min(H * .155, W * .085), 104) : clamp(38, Math.min(H * .088, W * .165), 100);
+  $('#app').style.setProperty('--hw', Math.round(bj ? hw * 1.15 : hw) + 'px');
+  const mySeat = v.seats[room.me];
+  $('#app').innerHTML = `<div class="game cards-game ${bj ? 'g-bj' : ''}">
+    ${header(room.series && room.series.total !== 1 ? roundText() : '')}
+    <div class="opps n${order.length}">${order.map(i => seat(i)).join('')}</div>
+    <div class="msg ${v.turn.includes(room.me) ? 'mine' : ''}">${esc(v.message)} <span id="count"></span></div>
+    ${wheelGame ? tableHtml(v) : `<div class="cloth">${v.table.map(t => `<div><div class="cards">${t.cards.length ? t.cards.map((c, j) => card(c, fresh(`t:${t.label}:${j}:${c.id || 'b'}`))).join('') : '<div class="slot"></div><div class="slot"></div>'}</div><small>${esc(t.label)}</small></div>`).join('')}</div>`}
+    <div class="log">${v.log.slice(-5).map(x => `<div>${esc(x)}</div>`).join('')}</div>
+    <div class="info" data-seat="${room.me}"><b>${esc(room.players[room.me].name)}</b><span>${esc(mySeat.info)}</span>${mySeat.bet ? `<span class="obet">${chipStack(mySeat.bet)}${mySeat.bet}</span>` : ''}${bj && v.handLabel ? `<strong>${esc(v.handLabel)}</strong>` : ''}${bj && mySeat.tag && /[^0-9]/.test(mySeat.tag) ? `<strong class="res">${esc(mySeat.tag)}</strong>` : ''}</div>
+    ${wheelGame ? `<div class="wheel">${v.hand.map(c => card(c, `${!c.playable && v.select ? 'no' : ''} ${selected.has(c.id) ? 'up' : ''}`, `data-id="${c.id}"`)).join('')}</div>` : `<div class="hand">${v.hand.map(c => card(c, fresh(`h:${c.id}`))).join('')}</div>`}
+    <div class="actions">${v.over ? `<div class="msg" style="width:100%">${v.over.final ? (v.over.winners.length ? names(v.over.winners) + ' 최종 우승!' : '게임 종료') : v.over.winners.length ? names(v.over.winners) + ' 승리!' : '게임 종료'}${scoreText()}</div>${room.series.end ? overButtons() : '<button class="primary" id="nextg">다음 판</button>'}`
+      : `${v.select && v.select.max > 1 ? `<button class="primary" id="play" ${selected.size ? '' : 'disabled'}>${esc(v.select.label)}</button>` : ''}${v.buttons.map((b, i) => `<button class="${b.style || ''}" data-btn="${i}">${esc(b.label)}</button>`).join('')}`}</div></div>`;
+  fitCloth();
   if ($('#play')) $('#play').onclick = () => throwCards([...selected]);
   if (wheelGame) { bindWheel(v); tableMotion(v); }
   document.querySelectorAll('[data-btn]').forEach(b => b.onclick = () => act(v.buttons[+b.dataset.btn].action));
@@ -452,9 +525,9 @@ function tableHtml(v) {
   return `<div class="cloth">${deck}${pile}${reveal}</div>`;
 }
 function wheelGeo() {
-  const w = $('.wheel'), n = w ? w.children.length : 0;
-  const step = n > 12 ? 8.5 : 10.5, R = Math.max(380, w ? w.clientWidth * 1.05 : 400);
-  return { w, n, step, R, wrap: n >= 7, px: R * step * Math.PI / 180 };
+  const w = $('.wheel'), n = w ? w.children.length : 0, cw = w?.firstElementChild?.offsetWidth || 60;
+  const R = Math.max(cw * 7.2, w ? w.clientWidth * 1.05 : 400), px = cw * (n > 12 ? 1.08 : 1.32), step = px / R * 180 / Math.PI;
+  return { w, n, step, R, wrap: n >= 7, px };
 }
 function layWheel() {
   const { w, n, step, R, wrap } = wheelGeo(); if (!n) return;
@@ -591,6 +664,13 @@ function tableMotion(v) {
   if ($('#deck')) cur.n.forEach((k, i) => { if (i !== room.me) for (let j = 0; j < Math.min(5, k - old.n[i]); j++) fly('#deck', `.opps [data-seat="${i}"]`, { back: 1 }, j * 80); });
 }
 
+// 바닥 카드 크기를 남은 공간에 맞춤
+function fitCloth() {
+  const c = $('.cloth'); if (!c) return;
+  const w = c.clientWidth, h = c.clientHeight, cols = c.children.length;
+  c.style.setProperty('--cw', clamp(30, Math.min(w / (cols > 2 ? 4.6 : 3.3), (h - 46) / 1.75), 150) + 'px');
+}
+
 let skew = 0, countT;
 function countdown() {
   clearInterval(countT);
@@ -614,6 +694,7 @@ function render() {
   const hit = moves.filter(k => !seen.has(k)); hit.forEach(k => seen.add(k));
   if (p) { if (!p.legal) raiseOpen = false; poker(); if (hit.length && !resKey) shake(hit.some(k => k.endsWith('올인'))); checkBanner(p); } else generic();
 }
-addEventListener('resize', () => { if (room?.started) room.view.poker ? drawTable() : generic(); });
+let resizeT;
+addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { layout(); if (room?.started) room.view.poker ? poker() : generic(); }, 60); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 home(); if (token) send({ t: 'auth' });

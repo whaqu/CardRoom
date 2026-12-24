@@ -12,12 +12,6 @@ function openScore(cs) {
   let n = 0; for (let i = 0; i < 4; i++) n = n * 75 + (g[i] ? cnt[g[i]] * 15 + g[i] : 0);
   return n;
 }
-function handName(cs) {
-  if (cs.length >= 5) return best(cs, true).name;
-  const n = Object.values(cs.reduce((m, c) => (m[c.r] = (m[c.r] || 0) + 1, m), {})).sort((a, b) => b - a);
-  return n[0] === 4 ? '포카드' : n[0] === 3 ? '트리플' : n[0] === 2 ? (n[1] === 2 ? '투 페어' : '원 페어') : '하이카드';
-}
-
 function deal(s) {
   for (const p of s.p) Object.assign(p, { out: p.chips <= 0, folded: false, bet: 0, total: 0, cards: [], acted: false, last: '', ready: false });
   const inGame = s.p.filter(p => !p.out);
@@ -152,7 +146,7 @@ module.exports = {
     return chance(0.05) ? { type: 'call' } : { type: 'fold' };
   },
   view(s, i) {
-    const res = s.result, me = s.p[i];
+    const res = s.result, me = s.p[i], mine = poker.made(me.folded ? [] : me.cards, true);
     const L = !res && s.turn === i ? legal(s, i) : null;
     const show = (p, j) => j === i || (res && res.showdown && alive(p));
     return {
@@ -162,7 +156,7 @@ module.exports = {
         pot: s.p.reduce((a, p) => a + p.total, 0), cur: s.cur, result: res, legal: L,
         choose: !res && s.turn < 0 && alive(me) && !me.ready ? me.cards : null,
         choosing: !res && s.turn < 0,
-        myHand: me.cards.length && !me.folded ? handName(me.cards) : '',
+        myHand: mine.name, myDetail: mine.detail, myCards: mine.ids,
         seats: s.p.map((p, j) => ({
           chips: p.chips, bet: p.bet, folded: p.folded, out: p.out, last: p.last,
           cards: p.cards.map(c => show(p, j) ? c : c.up && !(!res && s.turn < 0) ? c : { back: 1 }),

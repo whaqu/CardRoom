@@ -41,7 +41,7 @@ with sync_playwright() as p:
     print('seven hands',hands); a.evaluate("banner('플러시','AI1')"); a.wait_for_timeout(700); a.screenshot(path=S+'banner.png')
     out(a); a.click('[data-kind=poker]'); a.click('[data-size="5"]'); a.click('#solo'); a.wait_for_selector('.stage.pk'); a.wait_for_timeout(500); assert a.locator('.seat').count()==5; a.screenshot(path=S+'holdem5.png'); out(a)
     for key in ['onecard','color','doubt','blackjack']:
-        a.click(f'[data-game={key}]'); a.click('[data-size="4"]'); a.click('#solo'); a.wait_for_selector('.table'); thr=0
+        a.click(f'[data-game={key}]'); a.click('[data-size="4"]'); a.click('#solo'); a.wait_for_selector('.cards-game'); thr=0
         if key!='blackjack':
             a.wait_for_timeout(300); x,y=box(a,'.wheel'); i0=a.get_attribute('.wheel .focus','data-id'); a.mouse.move(x+90,y); a.mouse.down(); a.mouse.move(x-60,y,steps=6); a.mouse.up(); a.wait_for_timeout(900); print(key,'spin',i0,'->',a.get_attribute('.wheel .focus','data-id'))
         for k in range(45):

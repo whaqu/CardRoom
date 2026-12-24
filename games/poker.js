@@ -37,13 +37,22 @@ function best(cards, kr) {
   const cat = Math.floor(top / 15 ** 5);
   const hi = (top - cat * 15 ** 5) / 15 ** 4;
   let name = NAMES[cat];
-  if (cat === 8) name = hi >= 14 ? '로열 플러시' : kr && hi >= 13.5 && hi < 14 ? '백스트레이트 플러시' : name;
+  if (cat === 8) name = hi >= 14 ? '로열 스트레이트 플러시' : kr && hi >= 13.5 && hi < 14 ? '백스트레이트 플러시' : name;
   if (cat === 4 && kr) name = hi >= 14 ? '마운틴' : hi >= 13.5 ? '백스트레이트' : name;
   return { score: top, cat, five, name };
 }
-function handName(hole, board) {
-  if (board.length >= 3) return best(hole.concat(board)).name;
-  return hole[0].r === hole[1].r ? '원 페어' : '하이카드';
+// 지금 가진 카드로 만든 족보: 이름, 핵심 숫자, 족보를 이루는 카드
+function made(cards, kr) {
+  if (!cards.length) return { name: '', detail: '', ids: [] };
+  const b = best(cards, kr), pool = b ? b.five : cards, by = {};
+  for (const c of pool) (by[c.r] = by[c.r] || []).push(c);
+  const g = Object.values(by).sort((x, y) => y.length - x.length || RV[y[0].r] - RV[x[0].r]);
+  const name = b ? b.name : g[0].length === 4 ? '포카드' : g[0].length === 3 ? '트리플' : g[0].length === 2 ? (g[1] && g[1].length === 2 ? '투 페어' : '원 페어') : '하이카드';
+  const multi = g.filter(x => x.length > 1);
+  if (multi.length) return { name, detail: multi.map(x => x[0].r).join('·'), ids: multi.flat().map(c => c.id) };
+  if (name === '하이카드') return { name, detail: g[0][0].r, ids: [g[0][0].id] };
+  const low = g[0][0].r === 'A' && g[1][0].r === '5';
+  return { name, detail: low ? 'A~5' : g[0][0].r, ids: pool.map(c => c.id) };
 }
 function deck() { const d = []; for (const s of SUITS) for (const r of Object.keys(RV)) d.push({ id: r + s, r, s }); return shuffle(d); }
 
@@ -157,7 +166,7 @@ function equity(hole, board, opp, iters) {
 }
 
 module.exports = {
-  key: 'poker', title: '텍사스 홀덤', min: 2, max: 5, best, score5, kit: { RV, START, HANDS_PER_LEVEL, BLINDS, NAMES, alive, canAct, nextSeat, put, finish, legal, deck },
+  key: 'poker', title: '텍사스 홀덤', min: 2, max: 5, best, score5, made, kit: { RV, START, HANDS_PER_LEVEL, BLINDS, NAMES, alive, canAct, nextSeat, put, finish, legal, deck },
   create(n) { const s = { p: Array.from({ length: n }, () => ({ chips: START })), dealer: -1, handNo: 0, log: [] }; deal(s); return s; },
   actors(s) { return s.turn >= 0 && !s.result ? [s.turn] : []; },
   act(s, i, a) {
@@ -201,7 +210,7 @@ module.exports = {
   },
   view(s, i) {
     const res = s.result;
-    const me = s.p[i];
+    const me = s.p[i], mine = made(me.folded || !me.cards.length ? [] : me.cards.concat(s.board));
     const reveal = j => j === i || (res && res.showdown && alive(s.p[j])) || (!res && s.p.filter(canAct).length < 2 && alive(s.p[j]) && s.p.every(q => !canAct(q) || q.bet >= s.cur));
     const L = !res && s.turn === i ? legal(s, i) : null;
     return {
@@ -209,7 +218,7 @@ module.exports = {
       poker: {
         handNo: s.handNo, sb: s.sb, bb: s.bb, street: s.street, board: s.board, dealer: s.dealer, turn: res ? -1 : s.turn,
         pot: s.p.reduce((a, p) => a + p.total, 0), cur: s.cur, result: res, legal: L,
-        myHand: me.cards.length && !me.folded ? handName(me.cards, s.board) : '',
+        myHand: mine.name, myDetail: mine.detail, myCards: mine.ids,
         seats: s.p.map((p, j) => ({
           chips: p.chips, bet: p.bet, folded: p.folded, out: p.out, last: p.last,
           cards: p.cards.length ? (reveal(j) ? p.cards : [{ back: 1 }, { back: 1 }]) : [],

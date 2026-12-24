@@ -34,7 +34,8 @@ const OFFLINE_MS = 15000, AWAY_DELAY = 5000;
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const rand = n => Math.floor(Math.random() * n);
 
-export function createHandler({ url, key, botDelay = 1100 }) {
+export function createHandler({ url, key, botDelay = 480 }) {
+  const catchDelay = botDelay > 0 ? 2200 : -1; // 사람이 외칠 시간은 남겨둠
   const headers = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' };
   async function rpc(fn, args) {
     const res = await fetch(`${url}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify(args) });
@@ -101,6 +102,11 @@ export function createHandler({ url, key, botDelay = 1100 }) {
     if (d.host === i) d.host = Math.max(0, d.seats.findIndex(x => !x.bot));
   }
 
+  // 사람이 모두 죽은 포커 판은 더 빨리 넘김
+  const watching = d => isPoker(d.game) && !d.seats.some((x, i) => !x.bot && !d.state.p[i].folded && !d.state.p[i].out && d.state.p[i].chips > 0);
+  // 일을 처리한 뒤 다음 AI 차례까지 바로 예약 (예약이 빠지면 다음 요청까지 멈춰 보임)
+  const pump = (d, now) => { let hit = false; for (let k = 0; k < 3 && tick(d, now); k++) hit = true; return hit; };
+
   // 시간이 된 일 하나를 처리. 바뀌었으면 true
   function tick(d, now) {
     const G = GAMES[d.game], s = d.state;
@@ -112,11 +118,16 @@ export function createHandler({ url, key, botDelay = 1100 }) {
       const b = d.seats.findIndex((x, i) => x.bot && i !== s.catchable);
       if (b >= 0 && !G.act(s, b, { type: 'catch' })) return true;
     }
+    // 동시에 고르는 단계(세븐 카드 고르기, 블랙잭 베팅)는 AI가 한꺼번에 처리
+    if ((d.game === 'seven' && s.turn < 0) || (d.game === 'blackjack' && s.phase === 'bet')) {
+      const bots = G.actors(s).filter(i => d.seats[i].bot);
+      if (bots.length) { for (const i of bots) { const err = G.act(s, i, G.bot(s, i)); if (err) console.error('bot', d.game, err); } d.botAt = null; return true; }
+    }
     const actors = G.actors(s).filter(i => d.seats[i].bot || !online(d.seats[i], now));
     if (!actors.length) { if (d.botAt) { d.botAt = null; return true; } return false; }
     if (!d.botAt || !actors.includes(d.botFor)) {
       d.botFor = actors[rand(actors.length)];
-      d.botAt = now + Math.round(d.seats[d.botFor].bot ? botDelay * (0.7 + Math.random() * 0.9) : AWAY_DELAY);
+      d.botAt = now + Math.round(d.seats[d.botFor].bot ? botDelay * (0.7 + Math.random() * 0.6) * (watching(d) ? 0.45 : 1) : AWAY_DELAY);
       return true;
     }
     if (d.botAt > now) return false;
@@ -124,14 +135,14 @@ export function createHandler({ url, key, botDelay = 1100 }) {
     d.botAt = null;
     const err = G.act(s, i, G.bot(s, i));
     if (err) console.error('bot', d.game, err);
-    if (s.catchable >= 0 && Math.random() < 0.6) d.catchAt = now + botDelay * 2.5;
+    if (s.catchable >= 0 && Math.random() < 0.6) d.catchAt = now + catchDelay;
     return true;
   }
   function waitFor(d, now) {
     if (!d.state) return 3000;
     const G = GAMES[d.game];
     const times = [d.botAt, G.timer ? G.timer(d.state) : 0, d.state.catchable >= 0 ? d.catchAt : 0].filter(Boolean);
-    return times.length ? Math.max(150, Math.min(4000, Math.min(...times) - now + 30)) : 4000;
+    return times.length ? Math.max(60, Math.min(4000, Math.min(...times) - now + 30)) : 4000;
   }
 
   // 방 하나를 읽고-바꾸고-저장. 동시에 온 요청과 겹치면 다시 시도
@@ -146,7 +157,7 @@ export function createHandler({ url, key, botDelay = 1100 }) {
       if (changed) {
         const empty = !d.seats.some(s => !s.bot);
         if (!await rpc('cardroom_room_save', { p_code: code, p_data: empty ? null : d, p_version: row.version })) continue;
-        if (res.quiet !== true) await notify(code);
+        if (res.quiet !== true) { const p = notify(code); if (globalThis.EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(p); else await p; }
       }
       for (const r of out) await rpc('cardroom_record', r).catch(e => console.error(e.message));
       return res;
@@ -192,7 +203,7 @@ export function createHandler({ url, key, botDelay = 1100 }) {
       // 방장이 오래 끊기면 다음 사람에게 넘김
       if (!host && !online(d.seats[d.host], now)) d.host = i;
       let error = null, quiet = false;
-      if (m.t === 'tick') quiet = !tick(d, now);
+      if (m.t === 'tick') quiet = !pump(d, now);
       else if (m.t === 'join') seat.seen = now;
       else if (m.t === 'addBot') { if (host && !d.state && d.seats.length < sizeOf(G, d.size)) d.seats.push({ bot: true }); }
       else if (m.t === 'size') {
@@ -206,20 +217,20 @@ export function createHandler({ url, key, botDelay = 1100 }) {
       else if (m.t === 'ready') { if (!host && (!d.state || finished(d))) seat.ready = !!m.on; }
       else if (m.t === 'nextGame') {
         // 여러 판 승부 중간: 준비 절차 없이 누구나 다음 판으로
-        if (d.state?.over && !isChips(d.game) && !finished(d)) { d.state = G.create(d.seats.length); d.recKey = d.botAt = d.catchAt = null; d.tallied = false; tick(d, now); }
+        if (d.state?.over && !isChips(d.game) && !finished(d)) { d.state = G.create(d.seats.length); d.recKey = d.botAt = d.catchAt = null; d.tallied = false; pump(d, now); }
       }
       else if (m.t === 'kick') { if (host && !d.state && d.seats[m.seat] && m.seat !== i) removeSeat(d, m.seat); }
       else if (m.t === 'start') {
         if (host && (!d.state || finished(d))) {
           if (d.seats.length < (d.state ? G.min : sizeOf(G, d.size))) error = `${sizeOf(G, d.size)}명이 모여야 해요. AI를 추가하거나 인원을 줄여주세요`;
           else if (!guestsReady(d, now)) error = '모두 준비완료를 눌러야 시작할 수 있어요';
-          else { d.state = G.create(d.seats.length); d.recKey = d.botAt = d.catchAt = null; d.played = 0; d.wins = []; d.tallied = false; for (const s of d.seats) if (!s.bot) s.ready = false; tick(d, now); }
+          else { d.state = G.create(d.seats.length); d.recKey = d.botAt = d.catchAt = null; d.played = 0; d.wins = []; d.tallied = false; for (const s of d.seats) if (!s.bot) s.ready = false; pump(d, now); }
         }
       } else if (m.t === 'lobby') { if (host) { d.state = null; d.botAt = null; for (const s of d.seats) if (!s.bot) s.ready = false; } }
       else if (m.t === 'action') {
         if (d.state && m.a && typeof m.a === 'object' && !(m.a.type === 'next' && finished(d))) {
           error = G.act(d.state, i, m.a);
-          if (!error) { if (d.state.catchable >= 0 && Math.random() < 0.6) d.catchAt = now + botDelay * 2.5; tick(d, now); }
+          if (!error) { if (d.state.catchable >= 0 && Math.random() < 0.6) d.catchAt = now + catchDelay; pump(d, now); }
         }
       } else if (m.t === 'leave') { leave(d, i, out); return { msgs: [{ t: 'gone' }] }; }
       else return fail('알 수 없는 요청');

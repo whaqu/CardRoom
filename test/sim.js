@@ -27,7 +27,7 @@ for (const key of ['poker', 'seven', 'blackjack', 'doubt', 'color', 'onecard']) 
   console.log(key, 'finished', finished, 'steps', steps);
 }
 const C = str => str.split(' ').map(x => ({ r: x.slice(0, -1), s: x.slice(-1) }));
-assert.strictEqual(poker.best(C('AS KS QS JS 10S 2H 3D')).name, '로열 플러시');
+assert.strictEqual(poker.best(C('AS KS QS JS 10S 2H 3D')).name, '로열 스트레이트 플러시');
 assert.strictEqual(poker.best(C('AS 2H 3D 4C 5S 9H KD')).name, '스트레이트');
 assert.strictEqual(poker.best(C('KS KH KD 2C 2S 9H 4D')).name, '풀하우스');
 // 사이드팟: 숏스택이 이기면 메인팟만
@@ -45,4 +45,8 @@ assert.strictEqual(poker.best(C('AS KH QD JC 10S 2H 3D'), true).name, '마운틴
 assert.strictEqual(poker.best(C('AS 2H 3D 4C 5S 9H JD'), true).name, '백스트레이트');
 assert(poker.best(C('AS 2H 3D 4C 5S'), true).score > poker.best(C('KS QH JD 10C 9S'), true).score);
 assert(poker.best(C('AS 2H 3D 4C 5S'), false).score < poker.best(C('KS QH JD 10C 9S'), false).score);
+assert.deepStrictEqual(poker.made(C('KS KH')).name, '원 페어');
+assert.deepStrictEqual(poker.made(C('AS 9H')).detail, 'A');
+assert.strictEqual(poker.made(C('KS KH 9D 9C 2S')).detail, 'K·9');
+assert.strictEqual(poker.made(C('AS 2S 3S 4S 5S KD KC'), true).name, '백스트레이트 플러시');
 console.log('all ok');

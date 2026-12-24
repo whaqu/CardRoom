@@ -128,13 +128,21 @@ var require_poker = __commonJS({
       const cat = Math.floor(top / 15 ** 5);
       const hi = (top - cat * 15 ** 5) / 15 ** 4;
       let name = NAMES[cat];
-      if (cat === 8) name = hi >= 14 ? "\uB85C\uC5F4 \uD50C\uB7EC\uC2DC" : kr && hi >= 13.5 && hi < 14 ? "\uBC31\uC2A4\uD2B8\uB808\uC774\uD2B8 \uD50C\uB7EC\uC2DC" : name;
+      if (cat === 8) name = hi >= 14 ? "\uB85C\uC5F4 \uC2A4\uD2B8\uB808\uC774\uD2B8 \uD50C\uB7EC\uC2DC" : kr && hi >= 13.5 && hi < 14 ? "\uBC31\uC2A4\uD2B8\uB808\uC774\uD2B8 \uD50C\uB7EC\uC2DC" : name;
       if (cat === 4 && kr) name = hi >= 14 ? "\uB9C8\uC6B4\uD2F4" : hi >= 13.5 ? "\uBC31\uC2A4\uD2B8\uB808\uC774\uD2B8" : name;
       return { score: top, cat, five, name };
     }
-    function handName(hole, board) {
-      if (board.length >= 3) return best2(hole.concat(board)).name;
-      return hole[0].r === hole[1].r ? "\uC6D0 \uD398\uC5B4" : "\uD558\uC774\uCE74\uB4DC";
+    function made(cards, kr) {
+      if (!cards.length) return { name: "", detail: "", ids: [] };
+      const b = best2(cards, kr), pool = b ? b.five : cards, by = {};
+      for (const c of pool) (by[c.r] = by[c.r] || []).push(c);
+      const g = Object.values(by).sort((x, y) => y.length - x.length || RV[y[0].r] - RV[x[0].r]);
+      const name = b ? b.name : g[0].length === 4 ? "\uD3EC\uCE74\uB4DC" : g[0].length === 3 ? "\uD2B8\uB9AC\uD50C" : g[0].length === 2 ? g[1] && g[1].length === 2 ? "\uD22C \uD398\uC5B4" : "\uC6D0 \uD398\uC5B4" : "\uD558\uC774\uCE74\uB4DC";
+      const multi = g.filter((x) => x.length > 1);
+      if (multi.length) return { name, detail: multi.map((x) => x[0].r).join("\xB7"), ids: multi.flat().map((c) => c.id) };
+      if (name === "\uD558\uC774\uCE74\uB4DC") return { name, detail: g[0][0].r, ids: [g[0][0].id] };
+      const low = g[0][0].r === "A" && g[1][0].r === "5";
+      return { name, detail: low ? "A~5" : g[0][0].r, ids: pool.map((c) => c.id) };
     }
     function deck() {
       const d = [];
@@ -301,6 +309,7 @@ var require_poker = __commonJS({
       max: 5,
       best: best2,
       score5,
+      made,
       kit: { RV, START, HANDS_PER_LEVEL, BLINDS, NAMES, alive, canAct, nextSeat, put, finish, legal, deck },
       create(n) {
         const s = { p: Array.from({ length: n }, () => ({ chips: START })), dealer: -1, handNo: 0, log: [] };
@@ -362,7 +371,7 @@ var require_poker = __commonJS({
       },
       view(s, i) {
         const res = s.result;
-        const me = s.p[i];
+        const me = s.p[i], mine = made(me.folded || !me.cards.length ? [] : me.cards.concat(s.board));
         const reveal = (j) => j === i || res && res.showdown && alive(s.p[j]) || !res && s.p.filter(canAct).length < 2 && alive(s.p[j]) && s.p.every((q) => !canAct(q) || q.bet >= s.cur);
         const L = !res && s.turn === i ? legal(s, i) : null;
         return {
@@ -379,7 +388,9 @@ var require_poker = __commonJS({
             cur: s.cur,
             result: res,
             legal: L,
-            myHand: me.cards.length && !me.folded ? handName(me.cards, s.board) : "",
+            myHand: mine.name,
+            myDetail: mine.detail,
+            myCards: mine.ids,
             seats: s.p.map((p, j) => ({
               chips: p.chips,
               bet: p.bet,
@@ -549,7 +560,7 @@ var require_blackjack = __commonJS({
           over: s.over ? { winners: [] } : null,
           message: s.phase === "bet" ? "\uBCA0\uD305\uD558\uC138\uC694" : s.phase === "play" ? `{${s.turn}} \uCC28\uB840` : "\uACB0\uACFC \uD655\uC778",
           table: [{ label: "\uB51C\uB7EC" + (s.dealer.length && s.phase !== "play" ? ` \xB7 ${total(s.dealer).t}` : ""), cards: dealer }],
-          seats: s.p.map((q, j) => ({ info: `\uCE69 ${q.chips}${q.bet ? " \xB7 \uBCA0\uD305 " + q.bet : ""}`, cards: q.cards, tag: q.res || (q.cards.length ? String(total(q.cards).t) : "") })),
+          seats: s.p.map((q, j) => ({ info: `\uCE69 ${q.chips}`, bet: q.bet || 0, cards: q.cards, tag: q.res || (q.cards.length ? String(total(q.cards).t) : "") })),
           turn: s.phase === "play" ? [s.turn] : [],
           hand: p.cards,
           handLabel: p.cards.length ? `\uB0B4 \uD569\uACC4 ${total(p.cards).t}` : "",
@@ -985,11 +996,6 @@ var require_seven = __commonJS({
       for (let i = 0; i < 4; i++) n = n * 75 + (g[i] ? cnt[g[i]] * 15 + g[i] : 0);
       return n;
     }
-    function handName(cs) {
-      if (cs.length >= 5) return best2(cs, true).name;
-      const n = Object.values(cs.reduce((m, c) => (m[c.r] = (m[c.r] || 0) + 1, m), {})).sort((a, b) => b - a);
-      return n[0] === 4 ? "\uD3EC\uCE74\uB4DC" : n[0] === 3 ? "\uD2B8\uB9AC\uD50C" : n[0] === 2 ? n[1] === 2 ? "\uD22C \uD398\uC5B4" : "\uC6D0 \uD398\uC5B4" : "\uD558\uC774\uCE74\uB4DC";
-    }
     function deal(s) {
       for (const p of s.p) Object.assign(p, { out: p.chips <= 0, folded: false, bet: 0, total: 0, cards: [], acted: false, last: "", ready: false });
       const inGame = s.p.filter((p) => !p.out);
@@ -1185,7 +1191,7 @@ var require_seven = __commonJS({
         return chance(0.05) ? { type: "call" } : { type: "fold" };
       },
       view(s, i) {
-        const res = s.result, me = s.p[i];
+        const res = s.result, me = s.p[i], mine = poker2.made(me.folded ? [] : me.cards, true);
         const L = !res && s.turn === i ? legal(s, i) : null;
         const show = (p, j) => j === i || res && res.showdown && alive(p);
         return {
@@ -1204,7 +1210,9 @@ var require_seven = __commonJS({
             legal: L,
             choose: !res && s.turn < 0 && alive(me) && !me.ready ? me.cards : null,
             choosing: !res && s.turn < 0,
-            myHand: me.cards.length && !me.folded ? handName(me.cards) : "",
+            myHand: mine.name,
+            myDetail: mine.detail,
+            myCards: mine.ids,
             seats: s.p.map((p, j) => ({
               chips: p.chips,
               bet: p.bet,
@@ -1258,7 +1266,8 @@ var OFFLINE_MS = 15e3;
 var AWAY_DELAY = 5e3;
 var CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 var rand = (n) => Math.floor(Math.random() * n);
-function createHandler({ url, key, botDelay = 1100 }) {
+function createHandler({ url, key, botDelay = 480 }) {
+  const catchDelay = botDelay > 0 ? 2200 : -1;
   const headers = { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
   async function rpc(fn, args) {
     const res = await fetch(`${url}/rest/v1/rpc/${fn}`, { method: "POST", headers, body: JSON.stringify(args) });
@@ -1345,6 +1354,12 @@ function createHandler({ url, key, botDelay = 1100 }) {
     d.seats[i] = { bot: true };
     if (d.host === i) d.host = Math.max(0, d.seats.findIndex((x) => !x.bot));
   }
+  const watching = (d) => isPoker(d.game) && !d.seats.some((x, i) => !x.bot && !d.state.p[i].folded && !d.state.p[i].out && d.state.p[i].chips > 0);
+  const pump = (d, now) => {
+    let hit = false;
+    for (let k = 0; k < 3 && tick(d, now); k++) hit = true;
+    return hit;
+  };
   function tick(d, now) {
     const G = GAMES[d.game], s = d.state;
     if (!s || finished(d)) return false;
@@ -1359,6 +1374,17 @@ function createHandler({ url, key, botDelay = 1100 }) {
       const b = d.seats.findIndex((x, i2) => x.bot && i2 !== s.catchable);
       if (b >= 0 && !G.act(s, b, { type: "catch" })) return true;
     }
+    if (d.game === "seven" && s.turn < 0 || d.game === "blackjack" && s.phase === "bet") {
+      const bots = G.actors(s).filter((i2) => d.seats[i2].bot);
+      if (bots.length) {
+        for (const i2 of bots) {
+          const err2 = G.act(s, i2, G.bot(s, i2));
+          if (err2) console.error("bot", d.game, err2);
+        }
+        d.botAt = null;
+        return true;
+      }
+    }
     const actors = G.actors(s).filter((i2) => d.seats[i2].bot || !online(d.seats[i2], now));
     if (!actors.length) {
       if (d.botAt) {
@@ -1369,7 +1395,7 @@ function createHandler({ url, key, botDelay = 1100 }) {
     }
     if (!d.botAt || !actors.includes(d.botFor)) {
       d.botFor = actors[rand(actors.length)];
-      d.botAt = now + Math.round(d.seats[d.botFor].bot ? botDelay * (0.7 + Math.random() * 0.9) : AWAY_DELAY);
+      d.botAt = now + Math.round(d.seats[d.botFor].bot ? botDelay * (0.7 + Math.random() * 0.6) * (watching(d) ? 0.45 : 1) : AWAY_DELAY);
       return true;
     }
     if (d.botAt > now) return false;
@@ -1377,14 +1403,14 @@ function createHandler({ url, key, botDelay = 1100 }) {
     d.botAt = null;
     const err = G.act(s, i, G.bot(s, i));
     if (err) console.error("bot", d.game, err);
-    if (s.catchable >= 0 && Math.random() < 0.6) d.catchAt = now + botDelay * 2.5;
+    if (s.catchable >= 0 && Math.random() < 0.6) d.catchAt = now + catchDelay;
     return true;
   }
   function waitFor(d, now) {
     if (!d.state) return 3e3;
     const G = GAMES[d.game];
     const times = [d.botAt, G.timer ? G.timer(d.state) : 0, d.state.catchable >= 0 ? d.catchAt : 0].filter(Boolean);
-    return times.length ? Math.max(150, Math.min(4e3, Math.min(...times) - now + 30)) : 4e3;
+    return times.length ? Math.max(60, Math.min(4e3, Math.min(...times) - now + 30)) : 4e3;
   }
   async function withRoom(code, fn) {
     for (let attempt = 0; attempt < 6; attempt++) {
@@ -1397,7 +1423,11 @@ function createHandler({ url, key, botDelay = 1100 }) {
       if (changed) {
         const empty = !d.seats.some((s) => !s.bot);
         if (!await rpc("cardroom_room_save", { p_code: code, p_data: empty ? null : d, p_version: row.version })) continue;
-        if (res.quiet !== true) await notify(code);
+        if (res.quiet !== true) {
+          const p = notify(code);
+          if (globalThis.EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(p);
+          else await p;
+        }
       }
       for (const r of out) await rpc("cardroom_record", r).catch((e) => console.error(e.message));
       return res;
@@ -1442,7 +1472,7 @@ function createHandler({ url, key, botDelay = 1100 }) {
       if (now - seat.seen > 5e3) seat.seen = now;
       if (!host && !online(d.seats[d.host], now)) d.host = i;
       let error = null, quiet = false;
-      if (m.t === "tick") quiet = !tick(d, now);
+      if (m.t === "tick") quiet = !pump(d, now);
       else if (m.t === "join") seat.seen = now;
       else if (m.t === "addBot") {
         if (host && !d.state && d.seats.length < sizeOf(G, d.size)) d.seats.push({ bot: true });
@@ -1461,7 +1491,7 @@ function createHandler({ url, key, botDelay = 1100 }) {
           d.state = G.create(d.seats.length);
           d.recKey = d.botAt = d.catchAt = null;
           d.tallied = false;
-          tick(d, now);
+          pump(d, now);
         }
       } else if (m.t === "kick") {
         if (host && !d.state && d.seats[m.seat] && m.seat !== i) removeSeat(d, m.seat);
@@ -1476,7 +1506,7 @@ function createHandler({ url, key, botDelay = 1100 }) {
             d.wins = [];
             d.tallied = false;
             for (const s of d.seats) if (!s.bot) s.ready = false;
-            tick(d, now);
+            pump(d, now);
           }
         }
       } else if (m.t === "lobby") {
@@ -1489,8 +1519,8 @@ function createHandler({ url, key, botDelay = 1100 }) {
         if (d.state && m.a && typeof m.a === "object" && !(m.a.type === "next" && finished(d))) {
           error = G.act(d.state, i, m.a);
           if (!error) {
-            if (d.state.catchable >= 0 && Math.random() < 0.6) d.catchAt = now + botDelay * 2.5;
-            tick(d, now);
+            if (d.state.catchable >= 0 && Math.random() < 0.6) d.catchAt = now + catchDelay;
+            pump(d, now);
           }
         }
       } else if (m.t === "leave") {

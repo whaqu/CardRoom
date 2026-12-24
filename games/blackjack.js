@@ -92,7 +92,7 @@ module.exports = {
       over: s.over ? { winners: [] } : null,
       message: s.phase === 'bet' ? '베팅하세요' : s.phase === 'play' ? `{${s.turn}} 차례` : '결과 확인',
       table: [{ label: '딜러' + (s.dealer.length && s.phase !== 'play' ? ` · ${total(s.dealer).t}` : ''), cards: dealer }],
-      seats: s.p.map((q, j) => ({ info: `칩 ${q.chips}${q.bet ? ' · 베팅 ' + q.bet : ''}`, cards: q.cards, tag: q.res || (q.cards.length ? String(total(q.cards).t) : '') })),
+      seats: s.p.map((q, j) => ({ info: `칩 ${q.chips}`, bet: q.bet || 0, cards: q.cards, tag: q.res || (q.cards.length ? String(total(q.cards).t) : '') })),
       turn: s.phase === 'play' ? [s.turn] : [],
       hand: p.cards, handLabel: p.cards.length ? `내 합계 ${total(p.cards).t}` : '', buttons, log: s.log,
     };
